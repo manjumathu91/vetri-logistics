@@ -1,0 +1,2 @@
+# Only needed for live push notifications (NOTIFICATION_MODE=live with FCM_CREDENTIALS_FILE set).
+firebase-admin>=6.5

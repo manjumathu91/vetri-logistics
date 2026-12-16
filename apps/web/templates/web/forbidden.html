@@ -1,0 +1,10 @@
+{% extends "web/base.html" %}
+{% block title %}Access denied{% endblock %}
+{% block body %}
+<main class="login-wrap"><div class="card login-card"><div class="card-body p-4 text-center">
+  <i class="bi bi-shield-lock display-4 text-danger"></i>
+  <h1 class="h4 mt-3">Access denied</h1>
+  <p class="text-muted">Your role does not have access to this area.</p>
+  <a class="btn btn-primary" href="{% url 'web:dashboard' area=own_area %}">Go to my dashboard</a>
+</div></div></main>
+{% endblock %}
