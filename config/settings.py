@@ -24,7 +24,14 @@ TESTING = "test" in sys.argv or "pytest" in sys.modules
 
 SECRET_KEY = env("SECRET_KEY")  # required; see .env.example
 DEBUG = env.bool("DEBUG", default=False)
-ALLOWED_HOSTS = [h.strip() for h in env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"]) if h.strip()]
+ALLOWED_HOSTS = list(dict.fromkeys(
+    h.strip()
+    for h in (
+        env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+        + ["vetri-logistics.onrender.com"]
+    )
+    if h.strip()
+))
 
 if not DEBUG and not TESTING and (len(SECRET_KEY) < 32 or SECRET_KEY.startswith("replace-me")):
     raise ImproperlyConfigured(
