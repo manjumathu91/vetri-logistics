@@ -20,13 +20,12 @@ class ReportIssueTests(MechBase):
         self.vehicle.refresh_from_db()
         self.assertEqual(self.vehicle.current_odometer_km, 1120)
 
-    def test_supervisor_and_creating_manager_notified(self):
+    def test_supervisor_managers_and_admin_notified(self):
         self.make_issue()
-        for user in (self.supervisor, self.manager):
+        for user in (self.supervisor, self.manager, self.manager2, self.admin):
             note = Notification.objects.get(recipient=user, event="MECHANICAL_ISSUE_REPORTED")
             self.assertIn("tyre", note.body.lower())
             self.assertIn(self.trip.trip_no, note.body)
-        self.assertFalse(Notification.objects.filter(recipient=self.admin, event="MECHANICAL_ISSUE_REPORTED").exists())
 
     def test_photos(self):
         resp = self.api(self.driver.user, "post", "mechanical-issue-list",

@@ -2,6 +2,7 @@
 
 Expense chain:  Driver submits  ->  Supervisor verifies  ->  Supervisor submits to Manager
                 ->  Manager approves or rejects (ONLY the Manager; Admin is read-only).
+The Supervisor may RETURN a not-yet-decided expense to the Driver for correction (never approves/rejects).
 A rejected expense stays REJECTED for the record; the Driver may resubmit a corrected NEW version.
 This is completely separate from trip approval.
 """
@@ -11,7 +12,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.core.constants import Role
 from apps.notifications.constants import EventType
-from apps.notifications.service import notify, users_with_roles
+from apps.notifications.service import notify, trip_operations_recipients, users_with_roles
 from apps.trips.constants import COMPLETION_STATES, TripStatus
 from apps.trips.exceptions import InvalidTransition
 from apps.trips.models import Trip
@@ -71,7 +72,7 @@ def report_issue(trip, *, actor, photos=(), **fields):
         trip.vehicle.current_odometer_km = km
         trip.vehicle.save(update_fields=["current_odometer_km", "updated_at"])
     notify(
-        EventType.MECHANICAL_ISSUE_REPORTED, [trip.supervisor, trip.created_by], related=issue, actor=actor,
+        EventType.MECHANICAL_ISSUE_REPORTED, trip_operations_recipients(trip), related=issue, actor=actor,
         context={"trip_no": trip.trip_no, "driver_name": _name(actor),
                  "summary": f"{issue.get_category_display()} ({issue.get_severity_display()}): {issue.description[:120]}"},
         dedupe_key=f"issue-reported:{issue.pk}",
@@ -139,7 +140,7 @@ def _check_duplicate_bill(trip, bill_number, exclude_ids=()):
         return
     clash = (
         Expense.objects.filter(trip=trip, bill_number__iexact=bill_number)
-        .exclude(status=Expense.Status.REJECTED).exclude(pk__in=exclude_ids)
+        .exclude(status__in=(Expense.Status.REJECTED, Expense.Status.RETURNED)).exclude(pk__in=exclude_ids)
     )
     if clash.exists():
         raise ValidationError({"bill_number": "An active expense with this bill number already exists on this trip."})
@@ -255,6 +256,32 @@ def _decide(expense, actor, status, action, text, event, extra=None):
 
 
 @transaction.atomic
+def return_expense_to_driver(expense, *, actor, reason):
+    """Supervisor sends a not-yet-decided expense back to the Driver. Not a decision: Manager-only approve/reject
+    is unchanged. The Driver then resubmits a corrected new version."""
+    reason = (reason or "").strip()
+    if len(reason) < 5:
+        raise ValidationError({"reason": "A reason of at least 5 characters is required to return an expense."})
+    expense = _lock_expense(expense)
+    if actor.role != Role.SUPERVISOR or expense.trip.supervisor_id != actor.pk:
+        raise PermissionDenied("Only the Supervisor assigned to this trip can return its expenses to the driver.")
+    if expense.status != Expense.Status.PENDING or expense.stage == Expense.Stage.SUBMITTED_TO_MANAGER:
+        raise InvalidTransition(
+            f"Cannot return: the expense is {expense.get_status_display()} / {expense.get_stage_display()}."
+        )
+    expense.status = Expense.Status.RETURNED
+    expense.decision_remarks = reason
+    expense.save()
+    _history(expense, History.Action.RETURNED_TO_DRIVER, actor, reason)
+    notify(
+        EventType.EXPENSE_RETURNED, [expense.submitted_by], related=expense, actor=actor,
+        context={"trip_no": expense.trip.trip_no, "amount": _money(expense.amount), "reason": reason},
+        dedupe_key=f"expense-returned:{expense.pk}",
+    )
+    return expense
+
+
+@transaction.atomic
 def approve_expense(expense, *, actor, remarks=""):
     expense = _lock_expense(expense)
     return _decide(expense, actor, Expense.Status.APPROVED, History.Action.APPROVED, remarks,
@@ -278,8 +305,8 @@ def resubmit_expense(expense, *, actor, bill=None, photos=(), **changes):
     trip = _lock_trip(old.trip)
     _require_assigned_driver(trip, actor)
     _require_trip_status(trip, PAPERWORK_TRIP_STATUSES, "Resubmitting an expense")
-    if old.status != Expense.Status.REJECTED:
-        raise InvalidTransition("Only a rejected expense can be resubmitted.")
+    if old.status not in (Expense.Status.REJECTED, Expense.Status.RETURNED):
+        raise InvalidTransition("Only a rejected or returned expense can be resubmitted.")
     if old.revisions.exists():
         raise InvalidTransition("This expense has already been resubmitted; work on the newer version.")
     values = {

@@ -86,6 +86,7 @@ class MechanicalExpense(TimeStampedModel):
         PENDING = "PENDING", "Pending"
         APPROVED = "APPROVED", "Approved"
         REJECTED = "REJECTED", "Rejected"
+        RETURNED = "RETURNED", "Returned to driver for correction"
 
     class Stage(models.TextChoices):
         DRIVER_SUBMITTED = "DRIVER_SUBMITTED", "Submitted by driver"
@@ -159,6 +160,7 @@ class ExpenseApprovalHistory(TimeStampedModel):
         SUBMITTED_TO_MANAGER = "SUBMITTED_TO_MANAGER", "Submitted to manager"
         APPROVED = "APPROVED", "Approved by manager"
         REJECTED = "REJECTED", "Rejected by manager"
+        RETURNED_TO_DRIVER = "RETURNED_TO_DRIVER", "Returned to driver by supervisor"
 
     expense = models.ForeignKey(MechanicalExpense, on_delete=models.CASCADE, related_name="history")
     action = models.CharField(max_length=25, choices=Action.choices)

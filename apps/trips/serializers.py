@@ -30,7 +30,7 @@ class TripVerificationSerializer(serializers.ModelSerializer):
     class Meta:
         model = TripVerification
         fields = ["id", "round_no", "verified_by", "verified_by_name", "trip_details_ok", "driver_ok",
-                  "vehicle_ok", "documents_ok", "is_passed", "is_current", "remarks", "system_checks",
+                  "vehicle_ok", "documents_ok", "inspection_ok", "is_passed", "is_current", "remarks", "system_checks",
                   "created_at"]
         read_only_fields = fields
 
@@ -201,6 +201,7 @@ class VerifyTripSerializer(serializers.Serializer):
     driver_ok = serializers.BooleanField()
     vehicle_ok = serializers.BooleanField()
     documents_ok = serializers.BooleanField()
+    inspection_ok = serializers.BooleanField(default=False)  # mandatory vehicle inspection
     remarks = serializers.CharField(required=False, allow_blank=True, max_length=1000, default="")
 
 

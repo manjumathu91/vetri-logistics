@@ -80,7 +80,7 @@ Add / edit / deactivate-or-delete / search / filter / pagination / validation me
 | Notification delivery | list, retry | - |
 
 ## 7. NOT implemented / partial (please read)
-* **Steps 8-10 of your workflow** (Supervisor completion verification -> Manager completion review -> Admin final closure): **not built.** Today a Driver's *Complete* moves the trip straight to COMPLETED, and the Supervisor and Manager review it in the detail panel / completion report. Adding the three review stages needs new trip statuses, transitions, migrations, mobile screens and tests; it was left out rather than done half-way.
+* **Steps 8-10 of your workflow** (Supervisor completion verification -> Manager completion review -> Admin final closure): **not built.** Today a Driver's *Complete* moves the trip straight to COMPLETED, and the Supervisor and Manager review it in the detail panel / completion report. Adding the three review stages needs new trip statuses, transitions, migrations, mobile screens and tests; it was left out rather than done half-way. 
 * **User activity and audit history**: there is no system-wide audit-log model. The Activity page shows what is recorded (accounts and last login, driver updates, notification deliveries); each trip's approval history is in the trip detail panel.
 * **"Reject" as a separate terminal decision**: the existing workflow has *return for correction* (reject) and *cancel*. The pages offer both.
 * **Route** is origin, destination and distance (the trip model has no route/waypoint field).

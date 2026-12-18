@@ -9,7 +9,7 @@ from apps.documents import services as document_services
 
 from .helpers import TripBase, future, pdf
 
-ALL_OK = {"trip_details_ok": True, "driver_ok": True, "vehicle_ok": True, "documents_ok": True}
+ALL_OK = {"trip_details_ok": True, "driver_ok": True, "vehicle_ok": True, "documents_ok": True, "inspection_ok": True}
 
 
 class AutomatedCheckTests(TripBase):

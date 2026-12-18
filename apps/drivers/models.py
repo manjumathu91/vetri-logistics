@@ -8,6 +8,12 @@ from django.utils import timezone
 from apps.accounts.models import phone_validator
 from apps.core.constants import Role
 from apps.core.models import TimeStampedModel
+from apps.core.uploads import unique_upload_path
+from apps.core.validators import validate_photo
+
+
+def driver_photo_path(instance, filename):
+    return unique_upload_path("drivers/photos", filename)
 
 
 class DriverProfile(TimeStampedModel):
@@ -38,6 +44,13 @@ class DriverProfile(TimeStampedModel):
     blood_group = models.CharField(max_length=5, blank=True)
     emergency_contact_name = models.CharField(max_length=100, blank=True)
     emergency_contact_phone = models.CharField(max_length=16, blank=True, validators=[phone_validator])
+    # Added later (additive, blank by default so legacy rows stay valid). The API requires name, relationship and
+    # primary phone whenever emergency details are created or edited; the alternate number is optional.
+    emergency_contact_relationship = models.CharField(max_length=50, blank=True)
+    emergency_contact_alt_phone = models.CharField(max_length=16, blank=True, validators=[phone_validator])
+    # Profile photo: jpg/jpeg/png only, validated by extension + real file signature + size. Never served from a public
+    # URL - only through the authenticated /drivers/<id>/photo/ endpoint.
+    photo = models.FileField(upload_to=driver_photo_path, max_length=255, blank=True, validators=[validate_photo])
     joining_date = models.DateField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE, db_index=True)
     created_by = models.ForeignKey(

@@ -14,7 +14,7 @@
   const fmtDateTime = (v) => (v ? new Date(v).toLocaleString() : "—");
   const title = (s) => String(s ?? "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
   const TONE = { ACTIVE: "success", APPROVED: "success", RESOLVED: "success", COMPLETED: "success", PASSED: "success", CLOSED: "dark", COMPLETION_APPROVED: "success", COMPLETION_SUBMITTED: "warning", COMPLETION_RETURNED: "danger", SENT: "success", ADMIN_APPROVED: "success",
-    OPEN: "danger", REJECTED: "danger", FAILED: "danger", CANCELLED: "secondary", INACTIVE: "secondary", MANAGER_REJECTED: "danger", ADMIN_REJECTED: "danger",
+    OPEN: "danger", REJECTED: "danger", FAILED: "danger", CANCELLED: "secondary", INACTIVE: "secondary", MANAGER_REJECTED: "danger", MANAGER_CORRECTION: "warning", RETURNED: "warning", ADMIN_REJECTED: "danger",
     PENDING: "warning", REPORTED: "warning", ACKNOWLEDGED: "warning", UNDER_REPAIR: "info", IN_PROGRESS: "primary", SUBMITTED_TO_MANAGER: "warning",
     MANAGER_APPROVED: "info", ASSIGNED_TO_SUPERVISOR: "info", CREATED: "secondary", HIGH: "danger", URGENT: "danger", CRITICAL: "danger", ON_LEAVE: "warning" };
   const badge = (v) => `<span class="badge text-bg-${TONE[v] || "secondary"}">${esc(title(v))}</span>`;

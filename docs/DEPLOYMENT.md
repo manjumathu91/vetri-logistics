@@ -73,3 +73,51 @@ Logs go to the console (`LOG_LEVEL`). Failed logins are logged under the `vetri.
 
 Stop the app, back up, `pip install -r requirements.txt`, `python manage.py migrate`, restart. Generate and commit
 migrations in development (`makemigrations`), never on the production server.
+
+## 8. Release notes for the December 2026 change set (9 approved changes)
+
+**Before you deploy (existing production):**
+1. Back up the database (`pg_dump` / copy the SQLite file) **and** the `media/` folder. Do not skip this.
+2. Do **not** overwrite `.env`, `db.sqlite3`, `media/`, `venv/` or any production API configuration with files from the ZIP. Copy only the code.
+3. Do **not** run `seed_dev_data` / `seed_demo_data` on production, and do not reset the database.
+
+**Deploy:**
+```
+pip install -r requirements.txt
+python manage.py migrate          # additive only, see list below
+python manage.py collectstatic --noinput   # web password-toggle.js
+# restart gunicorn
+python manage.py check --deploy
+```
+Optional settings: `TRIP_INSPECTION_VALID_DAYS` (default 7).
+
+**New migrations (all additive: add columns or widen choices; no data is dropped or rewritten):**
+
+| App | Migration | What it does |
+|---|---|---|
+| accounts | `0002_custom_roles` | custom role table (earlier round) |
+| trips | `0002_completion_workflow` | completion workflow statuses (earlier round) |
+| trips | `0003_inspection_gate_and_manager_correction` | `TripVerification.inspection_ok` (default True for old rows), `MANAGER_CORRECTION` status and history action |
+| drivers | `0002_emergency_contact_details` | `emergency_contact_relationship`, `emergency_contact_alt_phone` (blank for old rows) |
+| drivers | `0003_driver_photo` | `photo` file field (empty for old rows) |
+| sos | `0002_other_category_vehicle_reference` | `OTHER` category, `vehicle_reference` (blank for old rows) |
+| mechanical | `0002_expense_returned_status` | `RETURNED` expense status and `RETURNED_TO_DRIVER` history action |
+
+Existing drivers without the new emergency fields keep working; the three mandatory emergency fields are enforced when a
+driver's emergency details are created or edited (so a legacy driver can still have e.g. its status changed). Trips
+already in `MANAGER_REJECTED` before this release are now final (previously they returned to the Supervisor): check for
+any you expect to be corrected and cancel/recreate them if necessary. Trips already `SUBMITTED_TO_MANAGER` are not
+re-checked until the next approval step, where the inspection gate applies.
+
+**Mobile:** build with the production `EXPO_PUBLIC_API_BASE_URL` you already use (the ZIP contains no `.env`). Rebuild/OTA
+the Driver/Supervisor app; the old app keeps working for login/trips, but does not know the new statuses.
+
+**Rollback:**
+1. Stop the application.
+2. Restore the code from the previous release.
+3. The new migrations only add nullable/blank columns and choices, so the previous code runs against the new schema
+   unchanged. If you must also revert the schema, restore the database backup taken in step 1 (this loses data entered
+   after the deploy), or run `python manage.py migrate <app> <previous migration>` for `trips 0002`, `drivers 0001`,
+   `sos 0001`, `mechanical 0001` (this drops only the columns listed above: new photos / emergency details /
+   inspection flags).
+4. Restart and verify `/api/v1/health/`.

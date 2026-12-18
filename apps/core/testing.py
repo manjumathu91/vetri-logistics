@@ -56,10 +56,31 @@ def make_driver(code="DRV001", username=None, license_expiry=None, **extra):
     )
 
 
-def make_vehicle(registration="TN01AB1234", **extra):
+def make_inspection(vehicle, days_ago=0, status="PASSED", inspector=None):
+    """A vehicle inspection recorded `days_ago` days ago (default: a passed one today)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.inspections.models import VehicleInspection
+
+    if inspector is None:
+        from apps.core.constants import Role as _Role
+
+        inspector = User.objects.order_by("id").first() or make_user(_Role.ADMIN, "test-inspector")
+    return VehicleInspection.objects.create(
+        vehicle=vehicle, inspected_on=timezone.localdate() - timedelta(days=days_ago), engine="GOOD", tyres="GOOD",
+        brakes="GOOD", lights="GOOD", general="GOOD", status=status, inspector=inspector,
+    )
+
+
+def make_vehicle(registration="TN01AB1234", inspected=False, **extra):
     from apps.vehicles.models import Vehicle
 
-    return Vehicle.objects.create(registration_number=registration, vehicle_type="TRUCK", **extra)
+    vehicle = Vehicle.objects.create(registration_number=registration, vehicle_type="TRUCK", **extra)
+    if inspected:  # tests of the trip workflow need a vehicle that already has a valid passed inspection
+        make_inspection(vehicle)
+    return vehicle
 
 
 def make_mechanic(name="Murugan Garage", **extra):

@@ -35,6 +35,18 @@ class LoginTests(WebBase):
             self.assertEqual(resp.status_code, 302)
             self.assertTrue(resp["Location"].startswith("/login/?next="))
 
+    def test_every_page_loads_the_show_hide_password_script(self):
+        """The eye toggle is injected by one script on every web page (login and dashboard modals alike)."""
+        html = self.web.get("/login/").content.decode()
+        self.assertIn("web/password-toggle.js", html)
+        from django.contrib.staticfiles import finders
+        path = finders.find("web/password-toggle.js")
+        self.assertTrue(path)
+        js = open(path).read()
+        self.assertIn('input[type="password"]', js)
+        self.assertIn("MutationObserver", js)  # covers fields created later (create user, reset password prompts)
+        self.assertNotIn("localStorage", js)  # passwords are never stored by the toggle
+
     def test_login_page_has_a_csrf_form(self):
         html = self.web.get("/login/").content.decode()
         self.assertIn("csrfmiddlewaretoken", html)

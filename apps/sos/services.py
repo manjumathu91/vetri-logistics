@@ -62,7 +62,8 @@ def _require_handler(alert, actor):
 
 # ----------------------------------------------------------------- raise
 @transaction.atomic
-def raise_sos(*, actor, category, description, location_text, trip=None, contact_phone=""):
+def raise_sos(*, actor, category, description, location_text, trip=None, contact_phone="",
+              vehicle_registration=""):
     """Returns (alert, created). A repeat of the same category by the same driver inside the duplicate
     window (and still unresolved) returns the existing alert and alerts nobody again."""
     window = settings.SOS_DUPLICATE_WINDOW_SECONDS
@@ -84,6 +85,7 @@ def raise_sos(*, actor, category, description, location_text, trip=None, contact
     alert = SOSAlert.objects.create(
         raised_by=actor, driver=profile, trip=trip, category=category, description=description,
         location_text=location_text, contact_phone=contact_phone or actor.phone,
+        vehicle_reference=vehicle_registration or "",
     )
     _record(alert, Action.RAISED, actor, f"{alert.get_category_display()} at {location_text}")
     notify(
@@ -91,7 +93,9 @@ def raise_sos(*, actor, category, description, location_text, trip=None, contact
         context={
             "category": alert.get_category_display(), "driver_name": _name(actor),
             "trip_no": trip.trip_no if trip else NO_TRIP,
-            "description": f"Location: {location_text}. {description}",
+            "description": f"Location: {location_text}."
+                           + (f" Vehicle: {alert.vehicle_reference}." if alert.vehicle_reference else "")
+                           + f" {description}",
         },
         dedupe_key=f"sos-created:{alert.pk}",
     )

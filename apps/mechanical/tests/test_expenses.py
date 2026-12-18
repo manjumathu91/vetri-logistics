@@ -465,3 +465,62 @@ class ListAndReportTests(MechBase):
                  pk=self.at_manager, attachment_id=attachment.pk)
         self.client.credentials()
         self.assertEqual(self.client.get(reverse("mechanical-expense-attachment-download", kwargs=kwargs)).status_code, 401)
+
+
+class ReturnToDriverTests(MechBase):
+    """Supervisor sends an undecided expense back to the Driver; Manager-only decisions are untouched."""
+
+    def setUp(self):
+        super().setUp()
+        self.issue_id = self.make_issue()
+        self.eid = self.make_expense(self.issue_id)
+
+    def ret(self, user=None, data=None, pk=None, expect=200):
+        return self.api(user or self.supervisor, "post", "mechanical-expense-return-to-driver",
+                        {"reason": "Bill is blurry, please re-upload"} if data is None else data,
+                        pk=pk or self.eid, expect=expect)
+
+    def test_supervisor_returns_and_driver_is_notified_once(self):
+        resp = self.ret()
+        self.assertEqual(resp.data["status"], "RETURNED")
+        self.assertEqual(resp.data["next_action_by"], "DRIVER")
+        self.assertEqual(Notification.objects.filter(recipient=self.driver.user, event="EXPENSE_RETURNED").count(), 1)
+        history = self.api(self.admin, "get", "mechanical-expense-history", pk=self.eid, expect=200).data
+        self.assertEqual(history[-1]["action"], "RETURNED_TO_DRIVER")
+
+    def test_reason_is_mandatory(self):
+        self.ret(data={}, expect=400)
+        self.ret(data={"reason": "no"}, expect=400)
+        self.assertEqual(self.expense(self.eid).status, "PENDING")
+
+    def test_only_assigned_supervisor_can_return(self):
+        for user in (self.driver.user, self.manager, self.admin):
+            self.ret(user=user, expect=403)
+        self.assertEqual(self.expense(self.eid).status, "PENDING")
+
+    def test_can_return_after_verification_but_not_after_submission_to_manager(self):
+        self.verify_expense(self.eid)
+        self.ret()
+        other = self.make_expense(self.issue_id, bill_number="B-200")
+        self.verify_expense(other)
+        self.to_manager(other)
+        self.ret(pk=other, expect=409)
+
+    def test_returned_expense_cannot_be_decided_or_verified(self):
+        self.ret()
+        self.api(self.manager, "post", "mechanical-expense-approve", {}, pk=self.eid, expect=409)
+        self.api(self.manager, "post", "mechanical-expense-reject", {"reason": "not valid"}, pk=self.eid, expect=409)
+        self.verify_expense(self.eid, expect=409)
+        self.ret(expect=409)
+
+    def test_driver_resubmits_new_version_and_chain_restarts(self):
+        self.ret()
+        resp = self.api(self.driver.user, "post", "mechanical-expense-resubmit",
+                        {"amount": "4200.00"}, pk=self.eid, fmt="multipart", expect=201)
+        new_id = resp.data["id"]
+        self.assertEqual((resp.data["version"], resp.data["status"], resp.data["stage"]),
+                         (2, "PENDING", "DRIVER_SUBMITTED"))
+        self.verify_expense(new_id)
+        self.to_manager(new_id)
+        self.api(self.manager, "post", "mechanical-expense-approve", {}, pk=new_id, expect=200)
+        self.assertEqual(self.expense(self.eid).status, "RETURNED")  # old version stays on record

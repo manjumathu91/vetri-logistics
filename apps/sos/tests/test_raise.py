@@ -14,6 +14,7 @@ EXPECTED_CATEGORIES = {
     "CARGO_EMERGENCY": "Cargo emergency",
     "POLICE_ASSISTANCE": "Police assistance",
     "POLICE_CASE": "Police case",
+    "OTHER": "Other Emergency",
 }
 
 
@@ -47,13 +48,13 @@ class RaiseSOSTests(SOSBase):
         self.assertIn("does NOT contact the police", advisory)
         self.assertIn("call the emergency services yourself", advisory)
 
-    def test_all_eight_emergency_categories(self):
+    def test_all_nine_emergency_categories(self):
         self.assertEqual(dict(SOSAlert.Category.choices), EXPECTED_CATEGORIES)
         for value, label in EXPECTED_CATEGORIES.items():
             with self.subTest(category=value):
                 resp = self.raise_sos(category=value)
                 self.assertEqual(resp.data["category_display"], label)
-        self.assertEqual(SOSAlert.objects.count(), 8)
+        self.assertEqual(SOSAlert.objects.count(), 9)
 
     def test_contact_phone_defaults_to_the_drivers_phone(self):
         self.driver.user.phone = "+919876500111"
@@ -205,3 +206,29 @@ class SOSLiveAlertFeedTests(SOSBase):
         self.api(self.manager, "post", "notification-read", expect=200, pk=self.feed(self.manager)[0]["id"])
         self.assertEqual(self.feed(self.manager), [])
         self.assertEqual(len(self.feed(self.admin)), 1)  # dismissing is per person
+
+
+class OtherEmergencyAndVehicleTests(SOSBase):
+    def test_other_emergency_requires_a_real_description(self):
+        resp = self.raise_sos(category="OTHER", description="help", expect=400)
+        self.assertIn("description", resp.data["error"]["details"])
+        ok = self.raise_sos(category="OTHER", description="Road blocked by protest, cannot move the truck")
+        self.assertEqual(ok.data["category_display"], "Other Emergency")
+
+    def test_vehicle_registration_is_optional_and_defaults_to_the_trip_vehicle(self):
+        data = self.raise_sos().data
+        self.assertEqual(data["vehicle_reference"], "")
+        self.assertEqual(data["vehicle_registration"], "TN40TR0001")
+
+    def test_vehicle_registration_is_normalised_stored_and_notified(self):
+        data = self.raise_sos(category="TYRE_MECHANICAL", vehicle_registration=" tn 40-ab 1234 ").data
+        self.assertEqual(data["vehicle_reference"], "TN40AB1234")
+        self.assertEqual(data["vehicle_registration"], "TN40AB1234")
+        note = Notification.objects.filter(event="SOS_CREATED").first()
+        self.assertIn("TN40AB1234", note.body)
+
+    def test_bad_vehicle_registration_rejected(self):
+        for bad in ("A!", "TN40@@1234", "X" * 20):
+            with self.subTest(bad=bad):
+                resp = self.raise_sos(vehicle_registration=bad, expect=400)
+                self.assertIn("vehicle_registration", resp.data["error"]["details"])

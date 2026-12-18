@@ -19,6 +19,8 @@ def profile_payload(**over):
         "license_expiry": str(timezone.localdate() + timedelta(days=400)),
         "date_of_birth": "1990-05-10",
         "city": "Chennai",
+        "emergency_contact_name": "Lakshmi",
+        "emergency_contact_relationship": "Spouse",
         "emergency_contact_phone": "+919876500001",
     }
     data.update(over)

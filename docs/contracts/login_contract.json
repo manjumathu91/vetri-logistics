@@ -1,0 +1,17 @@
+{
+  "contract": "Driver / Supervisor mobile login: phone number + password",
+  "endpoint": "POST /api/v1/auth/login/",
+  "request": {"phone": "+919876543210", "password": "<password>"},
+  "request_keys": ["phone", "password"],
+  "success": {
+    "status": 200,
+    "keys": ["access", "refresh", "user"],
+    "user_keys": ["id", "username", "email", "first_name", "last_name", "full_name", "phone", "role", "is_active"]
+  },
+  "errors": {
+    "invalid_credentials": {"status": 401, "code": "no_active_account"},
+    "malformed_phone": {"status": 400, "code": "validation_error", "details_key": "phone"},
+    "too_many_attempts": {"status": 429}
+  },
+  "web_admin_manager": {"request_keys": ["username", "password"], "note": "Admin and Manager use the web dashboard with username or email."}
+}

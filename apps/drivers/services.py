@@ -32,3 +32,24 @@ def update_driver(profile, **fields):
 
 def deactivate_driver(profile):
     return update_driver(profile, status=DriverProfile.Status.INACTIVE)
+
+
+@transaction.atomic
+def set_photo(profile, file):
+    """Replace the photo; the previous file is removed from storage."""
+    old = profile.photo.name if profile.photo else None
+    profile.photo = file
+    profile.save()
+    if old and old != profile.photo.name:
+        profile.photo.storage.delete(old)
+    return profile
+
+
+@transaction.atomic
+def remove_photo(profile):
+    old = profile.photo.name if profile.photo else None
+    profile.photo = ""
+    profile.save()
+    if old:
+        profile.photo.storage.delete(old)
+    return profile

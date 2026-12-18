@@ -19,7 +19,7 @@ and send no real messages.
 | Area | Test modules | Main checks |
 |---|---|---|
 | Core | `apps/core/tests` | role permissions, upload validation (type, size, content), health, OpenAPI schema, system check, security headers, rate limits, docs gating, password policy, demo seed |
-| Accounts | `apps/accounts/tests` | login (username/email), token rotation and logout, profile, password change, user management rules, seed command |
+| Accounts | `apps/accounts/tests` | login (phone for Driver/Supervisor, username/email for Admin/Manager), shared login contract, token rotation and logout, profile, password change, user management rules, seed command |
 | Master data | `drivers`, `vehicles`, `mechanics`, `documents` tests | role access, validation, normalisation, soft deactivation, expiry filters, document upload/verify/download scoping |
 | Notifications | `apps/notifications/tests` | event registry, deduplication, delivery outcomes, live providers with mocked FCM/Twilio/SMTP, API scoping, delivery log and retry, expiry alerts |
 | Trips | `apps/trips/tests` | creation and visibility, every workflow transition and rejection, automated checks and conflicts, **start guard**, end and completion, history |

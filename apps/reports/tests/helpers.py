@@ -16,7 +16,7 @@ class ReportBase(SOSBase):
     C  no driver, vehicle 1, sup   CANCELLED
     D  driver T1, vehicle 1, sup   SUBMITTED_TO_MANAGER
     E  driver T2, vehicle 2, sup2  MANAGER_APPROVED
-    F  driver T3, vehicle 3, sup   MANAGER_REJECTED
+    F  driver T3, vehicle 3, sup   MANAGER_CORRECTION
     Expenses on A: 3000 approved, 500 rejected, 2000 waiting for the Manager, 1000 submitted by the driver.
     SOS: breakdown (A, resolved), road accident (A, open), cargo emergency (B, open).
     Mechanical issue: one on A.
@@ -25,7 +25,7 @@ class ReportBase(SOSBase):
     def setUp(self):
         super().setUp()
         self.t3 = make_driver("T3")
-        self.vehicle3 = make_vehicle("TN40TR0003", capacity_tons=Decimal("10.00"))
+        self.vehicle3 = make_vehicle("TN40TR0003", inspected=True, capacity_tons=Decimal("10.00"))
         self.A = self.trip
 
         issue = self.issue_a = self.make_issue()
@@ -56,7 +56,7 @@ class ReportBase(SOSBase):
         self.D = self.submitted()
         self.E = self.manager_approved(driver=self.driver2, vehicle=self.vehicle2.pk, supervisor=self.supervisor2)
         self.F = self.submitted(driver=self.t3, vehicle=self.vehicle3.pk)
-        self.call(self.manager, "trip-manager-reject", self.F, {"reason": "Wrong vehicle for this cargo"}, expect=200)
+        self.call(self.manager, "trip-manager-request-correction", self.F, {"reason": "Wrong vehicle for this cargo"}, expect=200)
 
     def finish(self, trip, end_km):
         trip = self.refresh(trip)

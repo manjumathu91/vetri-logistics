@@ -79,7 +79,7 @@ class TripsSummaryTests(ReportBase):
     def test_group_by_status(self):
         resp = self.report(self.manager, "report-trips")
         rows = self.by_group(resp)
-        self.assertEqual(set(rows), {"CANCELLED", "COMPLETED", "MANAGER_APPROVED", "MANAGER_REJECTED",
+        self.assertEqual(set(rows), {"CANCELLED", "COMPLETED", "MANAGER_APPROVED", "MANAGER_CORRECTION",
                                      "SUBMITTED_TO_MANAGER"})
         self.assertEqual(rows["COMPLETED"]["trips"], 2)
         self.assertEqual(rows["COMPLETED"]["distance_km"], 450)

@@ -24,9 +24,10 @@ Rules enforced in `apps/trips/services.py` (one transaction per action, row lock
 - A Manager approval alone never lets the Driver start: `start` works only from `ADMIN_APPROVED`, only for the
   assigned Driver. In `SUBMITTED_TO_MANAGER` or `MANAGER_APPROVED` the API answers 409 and names the missing approval.
 - The Admin can only act on trips the Manager has approved; stages cannot be skipped.
-- Every rejection needs a reason (5+ characters). Reasons, actors, rounds and status changes are appended to the trip
+- The Supervisor cannot submit to the Manager without a PASSED inspection of the vehicle (default max age 7 days, `TRIP_INSPECTION_VALID_DAYS`).
+- Every rejection or correction request needs a reason (5+ characters). Reasons, actors, rounds and status changes are appended to the trip
   approval history; nothing in the API edits or deletes it.
-- A rejected trip (`MANAGER_REJECTED` or `ADMIN_REJECTED`) returns to its Supervisor, who corrects it, re-verifies and
+- A Manager **Reject** (`MANAGER_REJECTED`) is final. A Manager **Request correction** (`MANAGER_CORRECTION`) or an Admin rejection (`ADMIN_REJECTED`) returns the trip to its Supervisor, who corrects it, re-verifies and
   resubmits. The round number increases and the earlier verification becomes void.
 - Editing trip details, the vehicle, the driver or the supervisor voids the current verification.
 - Verification: the Supervisor may only tick an area OK when the automated checks find no problem there
@@ -50,7 +51,8 @@ vehicle's recorded reading, and neither driver nor vehicle on another trip in pr
                              submit to Manager  PENDING/SUBMITTED_TO_MANAGER
                                                             approve -> APPROVED
                                                             reject (+reason) -> REJECTED       read-only
- resubmit corrected version (new PENDING version; the rejected record stays)
+ resubmit corrected version (new PENDING version; the rejected/returned record stays)
+                             return to Driver (+reason, before submit-to-Manager) -> RETURNED (not a decision)
 ```
 
 - Statuses are exactly Pending, Approved, Rejected; `stage` shows where a pending expense is in the chain.

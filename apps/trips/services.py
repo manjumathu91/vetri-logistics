@@ -6,8 +6,11 @@ Workflow:
           -> IN_PROGRESS (driver starts; ONLY possible from ADMIN_APPROVED) -> COMPLETED (driver's report)
   Post-trip: COMPLETED -> COMPLETION_SUBMITTED (Supervisor verifies) -> COMPLETION_APPROVED (Manager)
           -> CLOSED (Admin). Manager or Admin may return it: COMPLETION_RETURNED -> Supervisor re-verifies.
-  Manager rejection -> MANAGER_REJECTED, Admin rejection -> ADMIN_REJECTED: the trip returns to the
-  Supervisor, who corrects it, re-verifies and resubmits. A reason is mandatory and stored.
+  Submit gate: the Supervisor cannot submit unless the vehicle has a PASSED inspection no older than
+  TRIP_INSPECTION_VALID_DAYS (default 7); it is re-checked at every approval step.
+  Manager "Request correction" -> MANAGER_CORRECTION: the trip returns to the Supervisor, who corrects it,
+  re-verifies and resubmits. Manager "Reject" -> MANAGER_REJECTED is FINAL. Admin rejection -> ADMIN_REJECTED
+  returns to the Supervisor as before. A reason is mandatory and stored for each of these.
 """
 import uuid
 from datetime import timedelta
@@ -19,7 +22,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.core.constants import Role
 from apps.drivers.models import DriverProfile
 from apps.notifications.constants import EventType
-from apps.notifications.service import notify, users_with_roles
+from apps.notifications.service import notify, trip_start_recipients, users_with_roles
 
 from . import checks
 from .constants import (
@@ -158,7 +161,7 @@ def get_checks(trip):
 
 
 @transaction.atomic
-def verify_trip(trip, *, actor, trip_details_ok, driver_ok, vehicle_ok, documents_ok, remarks=""):
+def verify_trip(trip, *, actor, trip_details_ok, driver_ok, vehicle_ok, documents_ok, inspection_ok=False, remarks=""):
     """Record the Supervisor's checklist. An area may only be marked OK when the system's own
     checks find no problem there; failing items may be recorded as not OK with remarks."""
     trip = _lock(trip)
@@ -166,14 +169,14 @@ def verify_trip(trip, *, actor, trip_details_ok, driver_ok, vehicle_ok, document
     _require_assigned_supervisor(trip, actor)
     results = checks.run_checks(trip)
     claimed = {"trip_details": trip_details_ok, "driver": driver_ok,
-               "vehicle": vehicle_ok, "documents": documents_ok}
+               "vehicle": vehicle_ok, "documents": documents_ok, "inspection": inspection_ok}
     errors = {f"{area}_ok": results[area] for area, ok in claimed.items() if ok and results[area]}
     if errors:
         raise ValidationError(errors)
     _invalidate_verifications(trip)
     verification = TripVerification.objects.create(
         trip=trip, round_no=trip.round_no, verified_by=actor, trip_details_ok=trip_details_ok,
-        driver_ok=driver_ok, vehicle_ok=vehicle_ok, documents_ok=documents_ok,
+        driver_ok=driver_ok, vehicle_ok=vehicle_ok, documents_ok=documents_ok, inspection_ok=inspection_ok,
         remarks=remarks, system_checks=results,
     )
     outcome = "passed" if verification.is_passed else "NOT passed"
@@ -232,10 +235,46 @@ def manager_approve(trip, *, actor, remarks=""):
 
 @transaction.atomic
 def manager_reject(trip, *, actor, reason):
+    """FINAL rejection by the Manager (mandatory reason). The trip is not corrected or resubmitted; the Manager can
+    cancel or create a new trip. To send the trip back for fixes use `manager_request_correction`."""
     trip = _lock(trip)
     _require_status(trip, (S.SUBMITTED_TO_MANAGER,), "reject")
-    return _reject(trip, actor, reason, HistoryStage.MANAGER, S.MANAGER_REJECTED, "manager_decided_at",
-                   EventType.TRIP_MANAGER_REJECTED, "trip-mgr-reject")
+    reason = _require_reason(reason, "A rejection reason of at least 5 characters is required.")
+    trip.status = S.MANAGER_REJECTED
+    trip.manager_decided_at = timezone.now()
+    trip.save()
+    _record(trip, stage=HistoryStage.MANAGER, action=HistoryAction.REJECTED, actor=actor,
+            from_status=S.SUBMITTED_TO_MANAGER, reason=reason)
+    _alert(EventType.TRIP_MANAGER_REJECTED, [trip.supervisor, trip.created_by, *users_with_roles(Role.ADMIN)], trip,
+           actor, "trip-mgr-reject", reason=reason)
+    return trip
+
+
+@transaction.atomic
+def manager_request_correction(trip, *, actor, reason):
+    """The Manager sends the trip back to the Supervisor to fix and resubmit (mandatory reason)."""
+    trip = _lock(trip)
+    _require_status(trip, (S.SUBMITTED_TO_MANAGER,), "request a correction")
+    reason = _require_reason(reason, "A reason of at least 5 characters is required.")
+    previous = trip.status
+    trip.status = S.MANAGER_CORRECTION
+    trip.manager_decided_at = timezone.now()
+    trip.save()
+    _record(trip, stage=HistoryStage.MANAGER, action=HistoryAction.CORRECTION_REQUESTED, actor=actor,
+            from_status=previous, reason=reason)
+    _alert(EventType.TRIP_MANAGER_CORRECTION, [trip.supervisor, trip.created_by], trip, actor, "trip-mgr-correction",
+           reason=reason)
+    _invalidate_verifications(trip)  # old verification is void; a new round starts
+    trip.round_no += 1
+    trip.save(update_fields=["round_no", "updated_at"])
+    return trip
+
+
+def _require_reason(reason, message):
+    reason = (reason or "").strip()
+    if len(reason) < 5:
+        raise ValidationError({"reason": message})
+    return reason
 
 
 # ----------------------------------------------------------------- admin decision (stage 2, final)
@@ -345,7 +384,7 @@ def start_trip(trip, *, actor, start_odometer_km):
     vehicle.save(update_fields=["current_odometer_km", "updated_at"])
     _record(trip, stage=HistoryStage.DRIVER, action=HistoryAction.STARTED, actor=actor,
             from_status=S.ADMIN_APPROVED, reason=f"Starting odometer {start_odometer_km} km")
-    _alert(EventType.TRIP_STARTED, [trip.supervisor, trip.created_by], trip, actor, "trip-start",
+    _alert(EventType.TRIP_STARTED, trip_start_recipients(trip), trip, actor, "trip-start",
            driver_name=_name(driver.user))
     return trip
 
@@ -403,7 +442,7 @@ def complete_trip(trip, *, actor, summary, cargo_condition, receiver_name, recei
     trip.save()
     _record(trip, stage=HistoryStage.DRIVER, action=HistoryAction.COMPLETED, actor=actor,
             from_status=S.IN_PROGRESS, reason=f"Cargo: {cargo_condition}. {summary[:200]}")
-    _alert(EventType.TRIP_COMPLETED, [trip.supervisor, trip.created_by], trip, actor, "trip-complete",
+    _alert(EventType.TRIP_COMPLETED, [trip.supervisor, trip.created_by, *users_with_roles(Role.ADMIN)], trip, actor, "trip-complete",
            driver_name=_name(trip.driver.user))
     return trip
 

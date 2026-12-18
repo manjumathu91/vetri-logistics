@@ -259,6 +259,8 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Vetri Logistics <no-repl
 # Document types that must exist, be verified and not be expired on the trip date
 # before a Supervisor can pass the "documents" verification. Comma separated in .env.
 TRIP_REQUIRED_DRIVER_DOCS = env.list("TRIP_REQUIRED_DRIVER_DOCS", default=["LICENSE"])
+# A trip can be submitted to the Manager only if its vehicle has a PASSED inspection newer than this many days.
+TRIP_INSPECTION_VALID_DAYS = env.int("TRIP_INSPECTION_VALID_DAYS", default=7)
 TRIP_REQUIRED_VEHICLE_DOCS = env.list("TRIP_REQUIRED_VEHICLE_DOCS", default=["RC", "INSURANCE"])
 # Used for schedule-conflict checks when a trip has no scheduled_end.
 TRIP_DEFAULT_DURATION_HOURS = env.int("TRIP_DEFAULT_DURATION_HOURS", default=24)

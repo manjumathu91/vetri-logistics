@@ -57,7 +57,7 @@ class ExpenseFilter(filters.FilterSet):
         elif role == Role.MANAGER:
             match = queryset.filter(status=pending, stage=MechanicalExpense.Stage.SUBMITTED_TO_MANAGER)
         elif role == Role.DRIVER:
-            match = queryset.filter(status=MechanicalExpense.Status.REJECTED, revisions__isnull=True)
+            match = queryset.filter(status__in=(MechanicalExpense.Status.REJECTED, MechanicalExpense.Status.RETURNED), revisions__isnull=True)
         else:
             match = queryset.none()
         return match if value else queryset.exclude(pk__in=match.values("pk"))

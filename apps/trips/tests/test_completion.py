@@ -102,7 +102,7 @@ class CompleteTripTests(TripBase):
     def test_notifications(self):
         self.ended()
         self.complete(expect=200)
-        for user in (self.supervisor, self.manager):
+        for user in (self.supervisor, self.manager, self.admin):
             self.assertTrue(Notification.objects.filter(recipient=user, event="TRIP_COMPLETED").exists(), user)
         self.assertFalse(Notification.objects.filter(recipient=self.driver.user, event="TRIP_COMPLETED").exists())
 

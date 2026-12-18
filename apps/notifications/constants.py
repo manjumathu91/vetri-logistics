@@ -28,6 +28,7 @@ class EventType(models.TextChoices):
     TRIP_SUBMITTED_TO_MANAGER = "TRIP_SUBMITTED_TO_MANAGER", "Trip submitted to manager"
     TRIP_MANAGER_APPROVED = "TRIP_MANAGER_APPROVED", "Trip approved by manager"
     TRIP_MANAGER_REJECTED = "TRIP_MANAGER_REJECTED", "Trip rejected by manager"
+    TRIP_MANAGER_CORRECTION = "TRIP_MANAGER_CORRECTION", "Correction requested by manager"
     TRIP_ADMIN_APPROVED = "TRIP_ADMIN_APPROVED", "Trip approved by admin"
     TRIP_ADMIN_REJECTED = "TRIP_ADMIN_REJECTED", "Trip rejected by admin"
     DRIVER_ASSIGNED = "DRIVER_ASSIGNED", "Driver assigned to trip"
@@ -47,6 +48,7 @@ class EventType(models.TextChoices):
     EXPENSE_SUBMITTED_TO_MANAGER = "EXPENSE_SUBMITTED_TO_MANAGER", "Expense submitted to manager"
     EXPENSE_APPROVED = "EXPENSE_APPROVED", "Expense approved"
     EXPENSE_REJECTED = "EXPENSE_REJECTED", "Expense rejected"
+    EXPENSE_RETURNED = "EXPENSE_RETURNED", "Expense returned for correction"
     # SOS (internal company alert)
     SOS_CREATED = "SOS_CREATED", "SOS alert raised"
     SOS_ACKNOWLEDGED = "SOS_ACKNOWLEDGED", "SOS acknowledged"
@@ -85,6 +87,9 @@ EVENTS = {
         (P, E), ("trip_no", "actor_name")),
     EventType.TRIP_MANAGER_REJECTED: EventConfig(
         "Trip rejected by Manager", "Trip {trip_no} was rejected by {actor_name}. Reason: {reason}",
+        (P, E), ("trip_no", "actor_name", "reason")),
+    EventType.TRIP_MANAGER_CORRECTION: EventConfig(
+        "Correction requested by Manager", "Trip {trip_no}: {actor_name} asked for a correction. Reason: {reason}",
         (P, E), ("trip_no", "actor_name", "reason")),
     EventType.TRIP_ADMIN_APPROVED: EventConfig(
         "Trip approved", "Trip {trip_no} has final approval. The driver can now start the trip.",
@@ -132,6 +137,10 @@ EVENTS = {
         (P, E), ("trip_no", "amount")),
     EventType.EXPENSE_REJECTED: EventConfig(
         "Expense rejected", "Mechanical expense of {amount} on trip {trip_no} was rejected. Reason: {reason}",
+        (P, E), ("trip_no", "amount", "reason")),
+    EventType.EXPENSE_RETURNED: EventConfig(
+        "Expense returned for correction",
+        "Your supervisor returned the mechanical expense of {amount} on trip {trip_no}. Reason: {reason}",
         (P, E), ("trip_no", "amount", "reason")),
     EventType.SOS_CREATED: EventConfig(
         "SOS: {category}", "{driver_name} raised an SOS ({category}) on trip {trip_no}. {description}",

@@ -14,7 +14,7 @@ from .constants import COMPLETION_STATES, SUPERVISOR_STAGE, TripStatus
 from .models import Trip, TripVerification
 
 S = TripStatus
-REJECTED = (S.MANAGER_REJECTED, S.ADMIN_REJECTED)
+REJECTED = (S.MANAGER_REJECTED, S.MANAGER_CORRECTION, S.ADMIN_REJECTED)
 
 
 def _count(qs, **lookup):
@@ -44,7 +44,7 @@ def _staff(user, trips):
 
     stage = trips.filter(status__in=SUPERVISOR_STAGE)
     passed = TripVerification.objects.filter(
-        is_current=True, trip_details_ok=True, driver_ok=True, vehicle_ok=True, documents_ok=True
+        is_current=True, trip_details_ok=True, driver_ok=True, vehicle_ok=True, documents_ok=True, inspection_ok=True
     ).values("trip_id")
     week_ago = timezone.now() - timedelta(days=7)
     return {

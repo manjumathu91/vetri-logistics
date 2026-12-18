@@ -109,7 +109,10 @@ def _drivers(can_delete=True):
             F("license_expiry", "Licence expiry", "date", True),
             F("date_of_birth", "Date of birth", "date"), F("joining_date", "Joining date", "date"),
             F("address", "Address"), F("city", "City"), F("blood_group", "Blood group"),
-            F("emergency_contact_name", "Emergency contact"), F("emergency_contact_phone", "Emergency phone", "tel"),
+            F("emergency_contact_name", "Emergency contact name", required=True),
+            F("emergency_contact_relationship", "Relationship to driver", required=True),
+            F("emergency_contact_phone", "Emergency phone", "tel", True),
+            F("emergency_contact_alt_phone", "Alternate phone (optional)", "tel"),
             F("status", "Status", "select", choices=ch(DriverProfile.Status.choices), edit_only=True),
         ],
         "can_create": True, "can_edit": True, "can_delete": can_delete, "delete_label": "Deactivate",
@@ -161,7 +164,7 @@ def _trips(area):
     manager = area == "manager"
     actions = [
         act("Assign supervisor", "trips/{id}/assign-supervisor/", "secondary",
-            when={"status": ["CREATED", "ASSIGNED_TO_SUPERVISOR", "MANAGER_REJECTED", "ADMIN_REJECTED"]} if manager else {"never": True},
+            when={"status": ["CREATED", "ASSIGNED_TO_SUPERVISOR", "MANAGER_CORRECTION", "ADMIN_REJECTED"]} if manager else {"never": True},
             prompt={"field": "supervisor", "label": "Supervisor", "required": True, "type": "select",
                     "lookup": lookup("users/", "full_name", "role=SUPERVISOR&is_active=true&page_size=100")}),
     ]
@@ -169,8 +172,10 @@ def _trips(area):
         actions += [
             act("Approve", "trips/{id}/manager-approve/", "success", when={"status": ["SUBMITTED_TO_MANAGER"]},
                 confirm="Approve this trip and send it to the Admin for final approval?", prompt=REMARKS),
-            act("Return for correction", "trips/{id}/manager-reject/", "warning", when={"status": ["SUBMITTED_TO_MANAGER"]},
+            act("Request correction", "trips/{id}/manager-request-correction/", "warning", when={"status": ["SUBMITTED_TO_MANAGER"]},
                 confirm="Send this trip back to the Supervisor for correction?", prompt=REASON),
+            act("Reject trip", "trips/{id}/manager-reject/", "danger", when={"status": ["SUBMITTED_TO_MANAGER"]},
+                confirm="Reject this trip? A rejection is final; use Request correction to let the Supervisor fix it.", prompt=REASON),
             act("Approve completion", "trips/{id}/manager-approve-completion/", "success", when={"status": ["COMPLETION_SUBMITTED"]},
                 confirm="Approve the completion review and send it to the Admin for closure?", prompt=REMARKS),
             act("Return completion", "trips/{id}/manager-return-completion/", "warning", when={"status": ["COMPLETION_SUBMITTED"]},
@@ -189,7 +194,7 @@ def _trips(area):
         ]
     actions.append(act("Cancel trip", "trips/{id}/cancel/", "danger",
                        when={"status": ["CREATED", "ASSIGNED_TO_SUPERVISOR", "SUBMITTED_TO_MANAGER", "MANAGER_APPROVED",
-                                        "MANAGER_REJECTED", "ADMIN_REJECTED", "ADMIN_APPROVED"]},
+                                        "MANAGER_REJECTED", "MANAGER_CORRECTION", "ADMIN_REJECTED", "ADMIN_APPROVED"]},
                        confirm="Cancel this trip? This cannot be undone.", prompt=REASON))
     return {
         "title": "Trips", "icon": "signpost-split", "kind": "crud", "detail": "trip", "endpoint": API + "trips/", "params": {},

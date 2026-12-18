@@ -14,6 +14,8 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.core.constants import Role
+
 from .channels import get_channel
 from .constants import EVENTS, DeliveryStatus, render
 from .models import DeviceToken, Notification, NotificationDelivery
@@ -24,6 +26,28 @@ logger = logging.getLogger(__name__)
 def users_with_roles(*roles):
     """Active users holding any of the given roles."""
     return list(get_user_model().objects.filter(role__in=roles, is_active=True))
+
+
+def trip_start_recipients(trip):
+    """Trip-start alert: the trip's assigned Supervisor and every active Manager. NEVER Admins, never the Driver.
+    Duplicates removed, order kept."""
+    seen, out = set(), []
+    for user in [trip.supervisor, *users_with_roles(Role.MANAGER)]:
+        if user is not None and user.pk not in seen:
+            seen.add(user.pk)
+            out.append(user)
+    return out
+
+
+def trip_operations_recipients(trip):
+    """Breakdown / mechanical-issue alert: the trip's Supervisor, the Manager who created it, and every active
+    Manager and Admin. (Trip START uses trip_start_recipients, which excludes Admins.) Duplicates removed."""
+    seen, out = set(), []
+    for user in [trip.supervisor, trip.created_by, *users_with_roles(Role.MANAGER, Role.ADMIN)]:
+        if user is not None and user.pk not in seen:
+            seen.add(user.pk)
+            out.append(user)
+    return out
 
 
 def notify(event, recipients, *, context=None, related=None, dedupe_key=None, actor=None,

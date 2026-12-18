@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers
 
 from apps.trips.access import trips_visible_to
@@ -45,7 +47,7 @@ class SOSAlertSerializer(serializers.ModelSerializer):
     trip_status = serializers.CharField(source="trip.status", read_only=True, default=None)
     trip_origin = serializers.CharField(source="trip.origin", read_only=True, default=None)
     trip_destination = serializers.CharField(source="trip.destination", read_only=True, default=None)
-    vehicle_registration = serializers.CharField(source="trip.vehicle.registration_number", read_only=True, default=None)
+    vehicle_registration = serializers.SerializerMethodField()
     supervisor = serializers.IntegerField(source="trip.supervisor_id", read_only=True, default=None)
     supervisor_name = serializers.SerializerMethodField()
     acknowledged_by_name = serializers.SerializerMethodField()
@@ -61,12 +63,18 @@ class SOSAlertSerializer(serializers.ModelSerializer):
             "id", "category", "category_display", "description", "location_text", "contact_phone",
             "status", "status_display", "raised_by", "raised_by_name", "driver", "driver_employee_code",
             "driver_phone", "trip", "trip_no", "trip_status", "trip_origin", "trip_destination",
-            "vehicle_registration", "supervisor", "supervisor_name", "raised_at", "acknowledged_by",
+            "vehicle_registration", "vehicle_reference", "supervisor", "supervisor_name", "raised_at", "acknowledged_by",
             "acknowledged_by_name", "acknowledged_at", "resolved_by", "resolved_by_name", "resolved_at",
             "resolution_summary", "minutes_to_acknowledge", "minutes_to_resolve", "reminder_count",
             "actions_count", "updated_at",
         ]
         read_only_fields = fields
+
+    def get_vehicle_registration(self, obj) -> str | None:
+        """The registration the driver typed, else the running trip's vehicle."""
+        if obj.vehicle_reference:
+            return obj.vehicle_reference
+        return obj.trip.vehicle.registration_number if obj.trip_id else None
 
     def get_raised_by_name(self, obj) -> str:
         return _person(obj.raised_by)
@@ -99,6 +107,20 @@ class SOSCreateSerializer(serializers.Serializer):
         r"^\+?\d{10,15}$", required=False, allow_blank=True, default="",
         error_messages={"invalid": "Enter a valid phone number: 10-15 digits, optional leading +."},
     )
+
+    vehicle_registration = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=25)
+
+    def validate_vehicle_registration(self, value):
+        value = re.sub(r"[\s-]", "", value or "").upper()
+        if value and not re.fullmatch(r"[A-Z0-9]{4,15}", value):
+            raise serializers.ValidationError("Enter a valid vehicle registration (letters and digits, 4-15 characters).")
+        return value
+
+    def validate(self, attrs):
+        if attrs.get("category") == SOSAlert.Category.OTHER and len((attrs.get("description") or "").strip()) < 10:
+            raise serializers.ValidationError(
+                {"description": "Describe the emergency (at least 10 characters) for an Other Emergency."})
+        return attrs
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

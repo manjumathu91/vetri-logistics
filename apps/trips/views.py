@@ -59,7 +59,7 @@ class TripViewSet(
         "partial_update": [IsManager],
         "assign_supervisor": [IsManager],
         "manager_approve": [IsManager],
-        "manager_reject": [IsManager],
+        "manager_reject": [IsManager], "manager_request_correction": [IsManager],
         "admin_approve": [IsAdmin],
         "admin_reject": [IsAdmin],
         "cancel": [IsAdminOrManager],
@@ -98,7 +98,7 @@ class TripViewSet(
             "assign_supervisor": AssignSupervisorSerializer,
             "assign_driver": AssignDriverSerializer,
             "verify": VerifyTripSerializer,
-            "manager_reject": ReasonSerializer,
+            "manager_reject": ReasonSerializer, "manager_request_correction": ReasonSerializer,
             "admin_reject": ReasonSerializer,
             "cancel": ReasonSerializer,
             "manager_approve": RemarksSerializer,
@@ -193,6 +193,12 @@ class TripViewSet(
     def manager_reject(self, request, pk=None):
         data = self._validated(request)
         return self._detail(services.manager_reject(self.get_object(), actor=request.user, **data))
+
+    @extend_schema(request=ReasonSerializer, responses=TripDetailSerializer)
+    @action(detail=True, methods=["post"], url_path="manager-request-correction")
+    def manager_request_correction(self, request, pk=None):
+        data = self._validated(request)
+        return self._detail(services.manager_request_correction(self.get_object(), actor=request.user, **data))
 
     # ---- admin final decision
     @extend_schema(request=RemarksSerializer, responses=TripDetailSerializer)

@@ -98,6 +98,8 @@ class TripVerification(TimeStampedModel):
     driver_ok = models.BooleanField()
     vehicle_ok = models.BooleanField()
     documents_ok = models.BooleanField()
+    # Mandatory vehicle inspection. Rows created before this field existed keep True (additive migration).
+    inspection_ok = models.BooleanField(default=True)
     remarks = models.TextField(blank=True)
     system_checks = models.JSONField(default=dict, blank=True)  # automated findings at that moment
     is_current = models.BooleanField(default=True, db_index=True)
@@ -107,7 +109,7 @@ class TripVerification(TimeStampedModel):
 
     @property
     def is_passed(self):
-        return all((self.trip_details_ok, self.driver_ok, self.vehicle_ok, self.documents_ok))
+        return all((self.trip_details_ok, self.driver_ok, self.vehicle_ok, self.documents_ok, self.inspection_ok))
 
 
 class TripApprovalHistory(TimeStampedModel):

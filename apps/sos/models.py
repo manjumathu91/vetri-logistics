@@ -18,6 +18,7 @@ class SOSAlert(TimeStampedModel):
         CARGO_EMERGENCY = "CARGO_EMERGENCY", "Cargo emergency"
         POLICE_ASSISTANCE = "POLICE_ASSISTANCE", "Police assistance"
         POLICE_CASE = "POLICE_CASE", "Police case"
+        OTHER = "OTHER", "Other Emergency"
 
     class Status(models.TextChoices):
         OPEN = "OPEN", "Open"
@@ -36,6 +37,8 @@ class SOSAlert(TimeStampedModel):
     description = models.TextField()
     location_text = models.CharField(max_length=255)  # typed by the driver, no GPS
     contact_phone = models.CharField(max_length=16, blank=True, validators=[phone_validator])
+    # Optional vehicle the driver names (e.g. a vehicle other than the trip's). Free text, format-checked by the API.
+    vehicle_reference = models.CharField(max_length=20, blank=True)
 
     status = models.CharField(max_length=15, choices=Status.choices, default=Status.OPEN, db_index=True)
     acknowledged_by = models.ForeignKey(

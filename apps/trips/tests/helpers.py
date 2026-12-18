@@ -44,8 +44,8 @@ class TripBase(AuthMixin, APITestCase):
         self.supervisor2 = make_user(Role.SUPERVISOR, "sup2")
         self.driver = make_driver("T1")
         self.driver2 = make_driver("T2")
-        self.vehicle = make_vehicle("TN40TR0001", capacity_tons=Decimal("10.00"))
-        self.vehicle2 = make_vehicle("TN40TR0002", capacity_tons=Decimal("10.00"))
+        self.vehicle = make_vehicle("TN40TR0001", inspected=True, capacity_tons=Decimal("10.00"))
+        self.vehicle2 = make_vehicle("TN40TR0002", inspected=True, capacity_tons=Decimal("10.00"))
 
     # ---- request helpers
     def call(self, user, name, trip=None, data=None, method="post", expect=None):
@@ -83,7 +83,7 @@ class TripBase(AuthMixin, APITestCase):
         sup = trip.supervisor
         self.call(sup, "trip-assign-driver", trip, {"driver": (driver or self.driver).pk}, expect=200)
         self.call(sup, "trip-verify", trip, {"trip_details_ok": True, "driver_ok": True,
-                                             "vehicle_ok": True, "documents_ok": True}, expect=201)
+                                             "vehicle_ok": True, "documents_ok": True, "inspection_ok": True}, expect=201)
         return self.refresh(trip)
 
     def submitted(self, trip=None, **kw):

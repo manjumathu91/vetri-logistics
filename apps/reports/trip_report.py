@@ -71,7 +71,7 @@ def build(user, query):
 
     rejections = {"MANAGER": 0, "ADMIN": 0}
     for row in (
-        TripApprovalHistory.objects.filter(trip__in=qs, action=HistoryAction.REJECTED)
+        TripApprovalHistory.objects.filter(trip__in=qs, action__in=(HistoryAction.REJECTED, HistoryAction.CORRECTION_REQUESTED))
         .order_by().values("stage").annotate(n=Count("id"))
     ):
         rejections[row["stage"]] = row["n"]

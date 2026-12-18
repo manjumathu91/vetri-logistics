@@ -9,6 +9,7 @@ class TripStatus(models.TextChoices):
     SUBMITTED_TO_MANAGER = "SUBMITTED_TO_MANAGER", "Submitted to manager"
     MANAGER_APPROVED = "MANAGER_APPROVED", "Approved by manager (awaiting admin)"
     MANAGER_REJECTED = "MANAGER_REJECTED", "Rejected by manager"
+    MANAGER_CORRECTION = "MANAGER_CORRECTION", "Correction requested by manager"
     ADMIN_APPROVED = "ADMIN_APPROVED", "Approved by admin"
     ADMIN_REJECTED = "ADMIN_REJECTED", "Rejected by admin"
     IN_PROGRESS = "IN_PROGRESS", "In progress"
@@ -25,14 +26,14 @@ S = TripStatus
 
 # Statuses in which the assigned Supervisor works on the trip (verify, assign driver, submit).
 # A rejected trip returns here so the Supervisor can correct it and resubmit.
-SUPERVISOR_STAGE = (S.ASSIGNED_TO_SUPERVISOR, S.MANAGER_REJECTED, S.ADMIN_REJECTED)
+SUPERVISOR_STAGE = (S.ASSIGNED_TO_SUPERVISOR, S.MANAGER_CORRECTION, S.ADMIN_REJECTED)
 # Statuses in which the Manager may edit trip details or (re)assign the Supervisor.
-MANAGER_EDITABLE = (S.CREATED, S.ASSIGNED_TO_SUPERVISOR, S.MANAGER_REJECTED, S.ADMIN_REJECTED)
+MANAGER_EDITABLE = (S.CREATED, S.ASSIGNED_TO_SUPERVISOR, S.MANAGER_CORRECTION, S.ADMIN_REJECTED)
 # Statuses that occupy the driver and vehicle for schedule-conflict checks.
 BLOCKING = (S.SUBMITTED_TO_MANAGER, S.MANAGER_APPROVED, S.ADMIN_APPROVED, S.IN_PROGRESS)
 CANCELLABLE = (
     S.CREATED, S.ASSIGNED_TO_SUPERVISOR, S.SUBMITTED_TO_MANAGER, S.MANAGER_APPROVED,
-    S.MANAGER_REJECTED, S.ADMIN_APPROVED, S.ADMIN_REJECTED,
+    S.MANAGER_CORRECTION, S.ADMIN_APPROVED, S.ADMIN_REJECTED,
 )
 # Every status in which the Driver has finished the trip (a completion report exists). COMPLETED itself means
 # "completed by the Driver, awaiting the Supervisor's completion verification".
@@ -47,7 +48,7 @@ NEXT_ACTION_ROLE = {
     S.ASSIGNED_TO_SUPERVISOR: Role.SUPERVISOR,
     S.SUBMITTED_TO_MANAGER: Role.MANAGER,
     S.MANAGER_APPROVED: Role.ADMIN,
-    S.MANAGER_REJECTED: Role.SUPERVISOR,
+    S.MANAGER_CORRECTION: Role.SUPERVISOR,
     S.ADMIN_REJECTED: Role.SUPERVISOR,
     S.ADMIN_APPROVED: Role.DRIVER,
     S.IN_PROGRESS: Role.DRIVER,
@@ -74,6 +75,7 @@ class HistoryAction(models.TextChoices):
     SUBMITTED = "SUBMITTED", "Submitted to manager"
     APPROVED = "APPROVED", "Approved"
     REJECTED = "REJECTED", "Rejected"
+    CORRECTION_REQUESTED = "CORRECTION_REQUESTED", "Correction requested"
     CANCELLED = "CANCELLED", "Cancelled"
     STARTED = "STARTED", "Started"
     ENDED = "ENDED", "Ending reading recorded"

@@ -52,7 +52,7 @@ class Command(BaseCommand):
                 defaults={"employee_code": code, "license_number": licence, "license_type": kind,
                           "license_expiry": today + timedelta(days=730), "city": city,
                           "date_of_birth": date(1990, 1, 15), "joining_date": today - timedelta(days=365),
-                          "emergency_contact_name": "Family contact", "emergency_contact_phone": "+919800000100"},
+                          "emergency_contact_name": "Family contact", "emergency_contact_relationship": "Spouse", "emergency_contact_phone": "+919800000100"},
             )
             self.stdout.write(f"{'created' if created else 'exists '}  driver profile {code}")
         for registration, kind, make, model, capacity in VEHICLES:

@@ -1,8 +1,14 @@
+import mimetypes
+import os
+
+from django.http import FileResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from django.shortcuts import get_object_or_404
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from apps.core.constants import Role
@@ -12,7 +18,7 @@ from apps.core.permissions import IsDriver, IsSupervisor
 from . import services
 from .filters import DriverFilter
 from .models import DriverProfile
-from .serializers import DriverCreateSerializer, DriverSerializer, DriverUpdateSerializer
+from .serializers import DriverCreateSerializer, DriverPhotoSerializer, DriverSerializer, DriverUpdateSerializer
 
 
 class DriverViewSet(ActionPermissionMixin, viewsets.ModelViewSet):
@@ -28,6 +34,7 @@ class DriverViewSet(ActionPermissionMixin, viewsets.ModelViewSet):
         "retrieve": READ_ANY_ROLE,
         "me": [IsDriver],
         "available": [IsSupervisor],
+        "photo": [IsAuthenticated],
     }
 
     def get_queryset(self):
@@ -49,7 +56,7 @@ class DriverViewSet(ActionPermissionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         profile = serializer.save()
-        return Response(DriverSerializer(profile).data, status=status.HTTP_201_CREATED)
+        return Response(DriverSerializer(profile, context=self.get_serializer_context()).data, status=status.HTTP_201_CREATED)
 
     @extend_schema(request=DriverUpdateSerializer, responses=DriverSerializer)
     def update(self, request, *args, **kwargs):
@@ -59,7 +66,7 @@ class DriverViewSet(ActionPermissionMixin, viewsets.ModelViewSet):
         )
         serializer.is_valid(raise_exception=True)
         profile = serializer.save()
-        return Response(DriverSerializer(profile).data)
+        return Response(DriverSerializer(profile, context=self.get_serializer_context()).data)
 
     @extend_schema(responses={204: None})
     def destroy(self, request, *args, **kwargs):
@@ -72,7 +79,34 @@ class DriverViewSet(ActionPermissionMixin, viewsets.ModelViewSet):
         profile = DriverProfile.objects.select_related("user").filter(user=request.user).first()
         if profile is None:
             raise NotFound("No driver profile exists for your account.")
-        return Response(DriverSerializer(profile).data)
+        return Response(DriverSerializer(profile, context=self.get_serializer_context()).data)
+
+    @extend_schema(request=DriverPhotoSerializer, responses={200: None})
+    @action(detail=True, methods=["get", "post", "delete"], url_path="photo",
+            parser_classes=[MultiPartParser, FormParser])
+    def photo(self, request, pk=None):
+        """GET: the photo (any signed-in staff user, or the driver themself; other drivers get 404).
+        POST/DELETE: Admin, Manager, or the driver for their own photo. Supervisors are read-only."""
+        profile = self.get_object()
+        if request.method == "GET":
+            if not profile.photo:
+                raise NotFound("This driver has no photo.")
+            name = os.path.basename(profile.photo.name)
+            response = FileResponse(profile.photo.open("rb"),
+                                    content_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
+            response["X-Content-Type-Options"] = "nosniff"
+            response["Cache-Control"] = "private, no-store"
+            return response
+        user = request.user
+        if not (user.role in (Role.ADMIN, Role.MANAGER) or (user.role == Role.DRIVER and profile.user_id == user.pk)):
+            raise PermissionDenied("You are not allowed to change this driver's photo.")
+        if request.method == "DELETE":
+            services.remove_photo(profile)
+        else:
+            serializer = DriverPhotoSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            services.set_photo(profile, serializer.validated_data["photo"])
+        return Response(DriverSerializer(profile, context=self.get_serializer_context()).data)
 
     @extend_schema(responses={200: None})
     @action(detail=False, methods=["get"])

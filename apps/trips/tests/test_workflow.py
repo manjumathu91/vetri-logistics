@@ -49,7 +49,7 @@ class SupervisorStageTests(TripBase):
         trip = self.to_supervisor()
         self.call(self.supervisor, "trip-assign-driver", trip, {"driver": self.driver.pk}, expect=200)
         resp = self.call(self.supervisor, "trip-verify", trip, {
-            "trip_details_ok": True, "driver_ok": True, "vehicle_ok": True, "documents_ok": True,
+            "trip_details_ok": True, "driver_ok": True, "vehicle_ok": True, "documents_ok": True, "inspection_ok": True,
             "remarks": "All originals seen"}, expect=201)
         self.assertTrue(resp.data["is_passed"])
         self.assertTrue(resp.data["is_current"])
@@ -66,7 +66,7 @@ class SupervisorStageTests(TripBase):
         trip = self.to_supervisor()
         self.call(self.supervisor, "trip-assign-driver", trip, {"driver": self.driver.pk}, expect=200)
         resp = self.call(self.supervisor, "trip-verify", trip, {
-            "trip_details_ok": True, "driver_ok": True, "vehicle_ok": False, "documents_ok": True,
+            "trip_details_ok": True, "driver_ok": True, "vehicle_ok": False, "documents_ok": True, "inspection_ok": True,
             "remarks": "Vehicle looks unsafe"}, expect=201)
         self.assertFalse(resp.data["is_passed"])
         err = self.call(self.supervisor, "trip-submit-to-manager", trip, expect=400)
@@ -76,7 +76,7 @@ class SupervisorStageTests(TripBase):
     def test_newer_verification_replaces_older_one(self):
         trip = self.to_supervisor()
         self.call(self.supervisor, "trip-assign-driver", trip, {"driver": self.driver.pk}, expect=200)
-        bad = {"trip_details_ok": True, "driver_ok": True, "vehicle_ok": False, "documents_ok": True}
+        bad = {"trip_details_ok": True, "driver_ok": True, "vehicle_ok": False, "documents_ok": True, "inspection_ok": True}
         self.call(self.supervisor, "trip-verify", trip, bad, expect=201)
         self.call(self.supervisor, "trip-verify", trip, {**bad, "vehicle_ok": True}, expect=201)
         self.assertEqual(trip.verifications.filter(is_current=True).count(), 1)
@@ -112,7 +112,7 @@ class SupervisorStageTests(TripBase):
     def test_cannot_verify_after_submission(self):
         trip = self.submitted()
         self.call(self.supervisor, "trip-verify", trip, {"trip_details_ok": True, "driver_ok": True,
-                                                         "vehicle_ok": True, "documents_ok": True}, expect=409)
+                                                         "vehicle_ok": True, "documents_ok": True, "inspection_ok": True}, expect=409)
 
 
 class ManagerDecisionTests(TripBase):
@@ -150,26 +150,46 @@ class ManagerDecisionTests(TripBase):
         self.call(self.manager, "trip-manager-reject", trip, {"reason": "     "}, expect=400)
         self.assertEqual(self.refresh(trip).status, "SUBMITTED_TO_MANAGER")
 
-    def test_rejection_saves_reason_history_and_returns_trip_to_supervisor(self):
+    def test_reject_is_final_with_reason_history_and_notifications(self):
         trip = self.submitted()
         resp = self.call(self.manager, "trip-manager-reject", trip, {"reason": "Wrong vehicle for cargo"}, expect=200)
         self.assertEqual(resp.data["status"], "MANAGER_REJECTED")
+        self.assertIsNone(resp.data["next_action_by"])
+        entry = self.refresh(trip).history.get(action="REJECTED")
+        self.assertEqual((entry.stage, entry.round_no, entry.reason), ("MANAGER", 1, "Wrong vehicle for cargo"))
+        for who in (self.supervisor, self.admin):
+            note = Notification.objects.get(recipient=who, event="TRIP_MANAGER_REJECTED")
+            self.assertIn("Wrong vehicle for cargo", note.body)
+        # final: the Supervisor cannot verify or submit it again, and the Manager cannot reject it twice
+        self.call(self.supervisor, "trip-submit-to-manager", trip, expect=409)
+        self.call(self.manager, "trip-manager-reject", trip, {"reason": "again and again"}, expect=409)
+        self.call(self.manager, "trip-manager-request-correction", trip, {"reason": "too late now"}, expect=409)
+
+    def test_request_correction_needs_reason_and_returns_trip_to_supervisor(self):
+        trip = self.submitted()
+        for bad in ({}, {"reason": "bad"}, {"reason": "     "}):
+            self.call(self.manager, "trip-manager-request-correction", trip, bad, expect=400)
+        for user in (self.supervisor, self.admin, self.driver.user):
+            self.call(user, "trip-manager-request-correction", trip, {"reason": "not allowed anyway"}, expect=403)
+        resp = self.call(self.manager, "trip-manager-request-correction", trip,
+                         {"reason": "Please change the vehicle"}, expect=200)
+        self.assertEqual(resp.data["status"], "MANAGER_CORRECTION")
         self.assertEqual(resp.data["next_action_by"], "SUPERVISOR")
         self.assertEqual(resp.data["round_no"], 2)
         self.assertIsNone(resp.data["current_verification"])
-        entry = self.refresh(trip).history.get(action="REJECTED")
-        self.assertEqual((entry.stage, entry.round_no, entry.reason), ("MANAGER", 1, "Wrong vehicle for cargo"))
-        note = Notification.objects.get(recipient=self.supervisor, event="TRIP_MANAGER_REJECTED")
-        self.assertIn("Wrong vehicle for cargo", note.body)
+        entry = self.refresh(trip).history.get(action="CORRECTION_REQUESTED")
+        self.assertEqual((entry.stage, entry.reason), ("MANAGER", "Please change the vehicle"))
+        note = Notification.objects.get(recipient=self.supervisor, event="TRIP_MANAGER_CORRECTION")
+        self.assertIn("Please change the vehicle", note.body)
 
-    def test_supervisor_corrects_and_resubmits_after_manager_rejection(self):
+    def test_supervisor_corrects_and_resubmits_after_correction_request(self):
         trip = self.submitted()
-        self.call(self.manager, "trip-manager-reject", trip, {"reason": "Wrong vehicle for cargo"}, expect=200)
+        self.call(self.manager, "trip-manager-request-correction", trip, {"reason": "Wrong vehicle for cargo"}, expect=200)
         # supervisor cannot just resubmit: a new verification is needed for the new round
         self.call(self.supervisor, "trip-submit-to-manager", trip, expect=400)
         self.call(self.manager, "trip-detail", trip, {"vehicle": self.vehicle2.pk}, method="patch", expect=200)
         self.call(self.supervisor, "trip-verify", trip, {"trip_details_ok": True, "driver_ok": True,
-                                                         "vehicle_ok": True, "documents_ok": True}, expect=201)
+                                                         "vehicle_ok": True, "documents_ok": True, "inspection_ok": True}, expect=201)
         resp = self.call(self.supervisor, "trip-submit-to-manager", trip, expect=200)
         self.assertEqual(resp.data["status"], "SUBMITTED_TO_MANAGER")
         self.assertEqual(Notification.objects.filter(event="TRIP_SUBMITTED_TO_MANAGER", recipient=self.manager).count(), 2)
@@ -234,7 +254,7 @@ class AdminDecisionTests(TripBase):
         self.call(self.admin, "trip-admin-reject", trip, {"reason": "Customer credit on hold"}, expect=200)
         # supervisor re-verifies and resubmits, manager approves again, admin approves
         self.call(self.supervisor, "trip-verify", trip, {"trip_details_ok": True, "driver_ok": True,
-                                                         "vehicle_ok": True, "documents_ok": True}, expect=201)
+                                                         "vehicle_ok": True, "documents_ok": True, "inspection_ok": True}, expect=201)
         self.call(self.supervisor, "trip-submit-to-manager", trip, expect=200)
         self.call(self.manager, "trip-manager-approve", trip, expect=200)
         self.call(self.admin, "trip-admin-approve", trip, expect=200)

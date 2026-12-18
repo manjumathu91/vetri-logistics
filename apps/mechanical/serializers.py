@@ -237,7 +237,7 @@ class MechanicalExpenseSerializer(serializers.ModelSerializer):
     def get_next_action_by(self, obj) -> str | None:
         if obj.status == MechanicalExpense.Status.APPROVED:
             return None
-        if obj.status == MechanicalExpense.Status.REJECTED:
+        if obj.status in (MechanicalExpense.Status.REJECTED, MechanicalExpense.Status.RETURNED):
             return None if obj.revisions.exists() else "DRIVER"
         return "MANAGER" if obj.stage == MechanicalExpense.Stage.SUBMITTED_TO_MANAGER else "SUPERVISOR"
 

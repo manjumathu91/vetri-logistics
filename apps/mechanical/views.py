@@ -138,7 +138,7 @@ class MechanicalExpenseViewSet(
     action_permissions = {
         "list": [IsAuthenticated], "retrieve": [IsAuthenticated], "history": [IsAuthenticated],
         "attachment_download": [IsAuthenticated], "summary": [IsAuthenticated],
-        "verify": [IsSupervisor], "submit_to_manager": [IsSupervisor],
+        "verify": [IsSupervisor], "submit_to_manager": [IsSupervisor], "return_to_driver": [IsSupervisor],
         "approve": [IsManager], "reject": [IsManager],
     }
 
@@ -155,7 +155,7 @@ class MechanicalExpenseViewSet(
             "resubmit": MechanicalExpenseResubmitSerializer,
             "add_files": AddExpenseFilesSerializer,
             "verify": RemarksSerializer, "submit_to_manager": RemarksSerializer, "approve": RemarksSerializer,
-            "reject": ReasonSerializer,
+            "reject": ReasonSerializer, "return_to_driver": ReasonSerializer,
             "history": ExpenseHistorySerializer,
         }.get(self.action, MechanicalExpenseSerializer)
 
@@ -212,6 +212,14 @@ class MechanicalExpenseViewSet(
         serializer = RemarksSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self._detail(services.submit_to_manager(self.get_object(), actor=request.user, **serializer.validated_data))
+
+    @extend_schema(request=ReasonSerializer, responses=MechanicalExpenseSerializer)
+    @action(detail=True, methods=["post"], url_path="return-to-driver")
+    def return_to_driver(self, request, pk=None):
+        serializer = ReasonSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._detail(services.return_expense_to_driver(
+            self.get_object(), actor=request.user, **serializer.validated_data))
 
     # ---- manager (the ONLY decision makers)
     @extend_schema(request=RemarksSerializer, responses=MechanicalExpenseSerializer)

@@ -89,7 +89,7 @@ A = Admin, M = Manager, S = Supervisor, D = Driver. "own" = only records on trip
 | Notifications | `/devices/`, `/devices/{id}/`, `/devices/unregister/` | GET, POST, DELETE | all (own) |
 | Notifications | `/notification-deliveries/`, `/{id}/`, `/{id}/retry/` | GET, POST | A |
 | Trips | `/trips/`, `/trips/{id}/` | GET (scoped), POST (M), PATCH/PUT (M) | |
-| Trips | `/trips/{id}/assign-supervisor/`, `/manager-approve/`, `/manager-reject/` | POST | M |
+| Trips | `/trips/{id}/assign-supervisor/`, `/manager-approve/`, `/manager-request-correction/`, `/manager-reject/` (final) | POST | M |
 | Trips | `/trips/{id}/assign-driver/`, `/verify/`, `/submit-to-manager/` | POST | S (assigned) |
 | Trips | `/trips/{id}/checks/`, `/approval-history/`, `/verifications/` | GET | A, M, S |
 | Trips | `/trips/{id}/admin-approve/`, `/admin-reject/` | POST | A |
@@ -105,6 +105,8 @@ A = Admin, M = Manager, S = Supervisor, D = Driver. "own" = only records on trip
 | Mechanical | `/mechanical-expenses/{id}/attachments/`, `/resubmit/` | POST | D |
 | Mechanical | `/mechanical-expenses/{id}/verify/`, `/submit-to-manager/` | POST | S (assigned) |
 | Mechanical | `/mechanical-expenses/{id}/approve/`, `/reject/` | POST | **M only** |
+| Mechanical | `/mechanical-expenses/{id}/return-to-driver/` (body `{"reason"}` 5+ chars; undecided expenses only) | POST | S (assigned) |
+| Drivers | `/drivers/{id}/photo/` GET (any signed-in role that can see the driver) / POST multipart `photo` (jpg/png, 5 MB; Admin, Manager, the Driver themself) / DELETE | - | see left |
 | Mechanical | `/mechanical-expenses/{id}/history/`, `/attachments/{aid}/download/`, `/summary/` | GET | scoped |
 | SOS | `/sos/` | POST (D), GET (scoped) | |
 | SOS | `/sos/{id}/`, `/sos/{id}/actions/`, `/sos/summary/` | GET | scoped |
@@ -145,7 +147,7 @@ Response 200: `{"status": "ok", "database": "ok"}`
 ## Authentication
 
 ### POST `/auth/login/` (public, rate limited)
-Two ways to sign in:
+Two ways to sign in (the machine-readable contract is `docs/contracts/login_contract.json`, checked by the backend test `apps/accounts/tests/test_login_contract.py` and by the mobile Jest test `loginContract.test.ts`):
 
 | Who | Body | Notes |
 |---|---|---|
@@ -319,7 +321,7 @@ POST/PUT/PATCH on `/notifications/` and PATCH on a notification return 405.
  "deliveries": [{"channel": "PUSH", "status": "SENT", "provider": "fcm", "sent_at": "..."},
                 {"channel": "EMAIL", "status": "SKIPPED", "provider": "", "sent_at": null}]}
 ```
-Events: `TRIP_ASSIGNED_TO_SUPERVISOR, TRIP_SUBMITTED_TO_MANAGER, TRIP_MANAGER_APPROVED, TRIP_MANAGER_REJECTED, TRIP_ADMIN_APPROVED, TRIP_ADMIN_REJECTED, DRIVER_ASSIGNED, TRIP_STARTED, TRIP_UPDATED, TRIP_COMPLETED, TRIP_CANCELLED, MECHANICAL_ISSUE_REPORTED, EXPENSE_SUBMITTED, EXPENSE_SUBMITTED_TO_MANAGER, EXPENSE_APPROVED, EXPENSE_REJECTED, SOS_CREATED, SOS_ACKNOWLEDGED, SOS_RESOLVED, SOS_UPDATE, SOS_REMINDER, DOCUMENT_VERIFIED, DOCUMENT_EXPIRING, LICENSE_EXPIRING, VEHICLE_COMPLIANCE_EXPIRING, TEST`.
+Events: `TRIP_ASSIGNED_TO_SUPERVISOR, TRIP_SUBMITTED_TO_MANAGER, TRIP_MANAGER_APPROVED, TRIP_MANAGER_REJECTED, TRIP_MANAGER_CORRECTION, TRIP_ADMIN_APPROVED, TRIP_ADMIN_REJECTED, DRIVER_ASSIGNED, TRIP_STARTED, TRIP_UPDATED, TRIP_COMPLETED, TRIP_CANCELLED, MECHANICAL_ISSUE_REPORTED, EXPENSE_SUBMITTED, EXPENSE_SUBMITTED_TO_MANAGER, EXPENSE_APPROVED, EXPENSE_REJECTED, EXPENSE_RETURNED, SOS_CREATED, SOS_ACKNOWLEDGED, SOS_RESOLVED, SOS_UPDATE, SOS_REMINDER, DOCUMENT_VERIFIED, DOCUMENT_EXPIRING, LICENSE_EXPIRING, VEHICLE_COMPLIANCE_EXPIRING, TEST`.
 SOS events are `HIGH` priority; `SOS_CREATED` and `SOS_REMINDER` go over push, email and SMS.
 
 ## Devices (push tokens)
@@ -355,7 +357,7 @@ Visibility: A and M see all trips; S only trips assigned to them; D only trips a
 
 ## Status flow
 `CREATED -> ASSIGNED_TO_SUPERVISOR -> SUBMITTED_TO_MANAGER -> MANAGER_APPROVED -> ADMIN_APPROVED -> IN_PROGRESS -> COMPLETED`.
-Rejections: `SUBMITTED_TO_MANAGER -> MANAGER_REJECTED`, `MANAGER_APPROVED -> ADMIN_REJECTED`; the trip returns to the Supervisor. `CANCELLED` is possible until the trip starts.
+Manager: `SUBMITTED_TO_MANAGER -> MANAGER_CORRECTION` (returns to the Supervisor) or `-> MANAGER_REJECTED` (final). Admin: `MANAGER_APPROVED -> ADMIN_REJECTED` (returns to the Supervisor). `CANCELLED` is possible until the trip starts.
 
 ## Trip object (list and detail)
 `id, trip_no (TRP-2026-00001), status, status_display, next_action_by (MANAGER|SUPERVISOR|ADMIN|DRIVER|null), can_start, round_no, origin, destination, scheduled_start, scheduled_end, cargo_description, cargo_weight_tons, customer_name, customer_phone, distance_km, remarks, vehicle, vehicle_registration, driver, driver_name, driver_employee_code, supervisor, supervisor_name, created_by, created_by_name, supervisor_assigned_at, submitted_at, manager_decided_at, admin_decided_at, start_odometer_km, actual_start, created_at, updated_at`.
@@ -368,14 +370,15 @@ Detail adds `current_verification` (or null). `can_start` is true only in `ADMIN
 | `/trips/` | GET | all (scoped) | Paginated list. Filters: `status`, `status_in` (comma list), `supervisor`, `driver`, `vehicle`, `created_by`, `scheduled_from`, `scheduled_to` (dates), `pending_my_action=true`; `search` trip no, origin, destination, customer, registration; `ordering` |
 | `/trips/` | POST | M | Create (optionally with `supervisor`) |
 | `/trips/{id}/` | GET | all (scoped) | Detail |
-| `/trips/{id}/` | PATCH/PUT | M | Edit details while status is CREATED, ASSIGNED_TO_SUPERVISOR, MANAGER_REJECTED or ADMIN_REJECTED (else 409). Voids the current verification when something changed |
+| `/trips/{id}/` | PATCH/PUT | M | Edit details while status is CREATED, ASSIGNED_TO_SUPERVISOR, MANAGER_CORRECTION or ADMIN_REJECTED (else 409). Voids the current verification when something changed |
 | `/trips/{id}/assign-supervisor/` | POST `{"supervisor": id}` | M | Same editable statuses; sets ASSIGNED_TO_SUPERVISOR; reassigning to another supervisor voids verification |
 | `/trips/{id}/assign-driver/` | POST `{"driver": profile_id}` | S (assigned) | Supervisor-stage statuses only. Driver must be active. A different driver voids verification |
 | `/trips/{id}/checks/` | GET | A, M, S | Automated findings `{"trip_details": [], "driver": [], "vehicle": [], "documents": [], "all_clear": true}` |
 | `/trips/{id}/verify/` | POST | S (assigned) | Body: `trip_details_ok, driver_ok, vehicle_ok, documents_ok` (all required booleans) and optional `remarks`. 201 returns the verification. 400 if an area is ticked OK while the system finds problems (`details.<area>_ok` lists them) |
 | `/trips/{id}/submit-to-manager/` | POST `{"remarks": ""}` | S (assigned) | Needs a driver and a passed, current verification; re-runs the checks. Notifies all Managers |
 | `/trips/{id}/manager-approve/` | POST `{"remarks": ""}` | M | Only from SUBMITTED_TO_MANAGER. Notifies Admins |
-| `/trips/{id}/manager-reject/` | POST `{"reason": "..."}` | M | Reason 5-1000 chars. Round +1, trip returns to the Supervisor |
+| `/trips/{id}/manager-request-correction/` | POST `{"reason": "..."}` | M | Reason 5-1000 chars. Status `MANAGER_CORRECTION`; round +1; trip returns to the Supervisor, who corrects, re-verifies and resubmits |
+| `/trips/{id}/manager-reject/` | POST `{"reason": "..."}` | M | Reason 5-1000 chars. **Final**: status `MANAGER_REJECTED`, no resubmission. Notifies the Supervisor, the creator and all Admins |
 | `/trips/{id}/admin-approve/` | POST `{"remarks": ""}` | A | Only from MANAGER_APPROVED. Notifies Driver, Supervisor, creating Manager |
 | `/trips/{id}/admin-reject/` | POST `{"reason": "..."}` | A | Only from MANAGER_APPROVED. Round +1, returns to the Supervisor |
 | `/trips/{id}/cancel/` | POST `{"reason": "..."}` | A, M | Any status before IN_PROGRESS |
@@ -401,7 +404,7 @@ Required: `origin, destination, scheduled_start, cargo_description, vehicle`. Va
 - 403 unless the caller is a Driver; 404 if the trip is not theirs.
 - 409 unless the status is `ADMIN_APPROVED`. In `SUBMITTED_TO_MANAGER` or `MANAGER_APPROVED` the message says the Admin's final approval is required.
 - 400 when: driver not active or licence expired; vehicle not active; `start_odometer_km` below the vehicle's recorded odometer; the driver or vehicle is already on another trip in progress.
-- On success: status `IN_PROGRESS`, `start_odometer_km` and `actual_start` saved, vehicle odometer updated, history entry `STARTED`, Supervisor and creating Manager notified.
+- On success: status `IN_PROGRESS`, `start_odometer_km` and `actual_start` saved, vehicle odometer updated, history entry `STARTED`; `TRIP_STARTED` goes to the trip's Supervisor and all active Managers only (never Admins).
 
 ## Documents on trips
 `POST /documents/` now also accepts `trip` (exactly one of `driver`, `vehicle`, `trip`). Trip document types: `CONSIGNMENT_NOTE, EWAY_BILL, DELIVERY_PROOF, OTHER`. Upload remains Admin/Manager; Admin, Manager and Supervisor see all; a Driver sees documents of trips assigned to them. Filter `trip=<id>`, `owner_type=TRIP`. Responses include `trip` and `trip_no`.

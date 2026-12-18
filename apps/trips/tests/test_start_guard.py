@@ -55,8 +55,11 @@ class StartGuardTests(TripBase):
         self.assertEqual(self.vehicle.current_odometer_km, 1500)
         entry = self.refresh(trip).history.get(action="STARTED")
         self.assertEqual((entry.stage, entry.actor, entry.to_status), ("DRIVER", self.driver.user, "IN_PROGRESS"))
-        for user in (self.supervisor, self.manager):
-            self.assertTrue(Notification.objects.filter(recipient=user, event="TRIP_STARTED").exists(), user)
+        for user in (self.supervisor, self.manager, self.manager2):
+            self.assertEqual(Notification.objects.filter(recipient=user, event="TRIP_STARTED").count(), 1, user)
+        # Trip start is NOT sent to Admins, to the driver, or to another trip's Supervisor
+        for user in (self.admin, self.driver.user, self.supervisor2):
+            self.assertFalse(Notification.objects.filter(recipient=user, event="TRIP_STARTED").exists(), user)
 
     def test_can_start_flag_only_after_admin_approval(self):
         trip = self.make_trip()
@@ -148,7 +151,7 @@ class EndToEndWorkflowTest(TripBase):
         # 2-4. Supervisor verifies, assigns the driver, submits
         self.call(self.supervisor, "trip-assign-driver", trip, {"driver": self.driver.pk}, expect=200)
         self.call(self.supervisor, "trip-verify", trip, {"trip_details_ok": True, "driver_ok": True,
-                                                         "vehicle_ok": True, "documents_ok": True}, expect=201)
+                                                         "vehicle_ok": True, "documents_ok": True, "inspection_ok": True}, expect=201)
         self.call(self.supervisor, "trip-submit-to-manager", trip, expect=200)
         # driver cannot see or start it yet
         self.call(self.driver.user, "trip-start", trip, {"start_odometer_km": 10}, expect=404)

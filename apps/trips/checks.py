@@ -14,7 +14,7 @@ from apps.vehicles.models import EXPIRY_FIELDS, Vehicle
 from .constants import BLOCKING
 from .models import Trip
 
-AREAS = ("trip_details", "driver", "vehicle", "documents")
+AREAS = ("trip_details", "driver", "vehicle", "documents", "inspection")
 FIELD_LABELS = {
     "insurance_expiry": "insurance", "fitness_expiry": "fitness certificate",
     "permit_expiry": "permit", "pollution_expiry": "pollution certificate",
@@ -111,12 +111,33 @@ def _documents(trip):
     return issues
 
 
+def _inspection(trip):
+    """The vehicle needs a PASSED inspection that is recent enough (TRIP_INSPECTION_VALID_DAYS, default 7 days).
+    The newest inspection decides: a later FAILED / NEEDS_REPAIR / PENDING inspection blocks the trip."""
+    from django.utils import timezone
+    from apps.inspections.models import VehicleInspection
+
+    reg = trip.vehicle.registration_number
+    latest = VehicleInspection.objects.filter(vehicle=trip.vehicle).order_by("-inspected_on", "-id").first()
+    if latest is None:
+        return [f"Vehicle {reg} has no inspection. Record a passed vehicle inspection first."]
+    if latest.status != VehicleInspection.Status.PASSED:
+        return [f"The latest inspection of vehicle {reg} ({latest.inspected_on:%d-%m-%Y}) is {latest.get_status_display()}. "
+                "A passed inspection is required."]
+    age = (timezone.localdate() - latest.inspected_on).days
+    if age > settings.TRIP_INSPECTION_VALID_DAYS:
+        return [f"The last passed inspection of vehicle {reg} is {age} days old "
+                f"(valid for {settings.TRIP_INSPECTION_VALID_DAYS} days). Record a new inspection."]
+    return []
+
+
 def run_checks(trip):
     return {
         "trip_details": _trip_details(trip),
         "driver": _driver(trip),
         "vehicle": _vehicle(trip),
         "documents": _documents(trip),
+        "inspection": _inspection(trip),
     }
 
 
