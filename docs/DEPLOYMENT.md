@@ -121,3 +121,9 @@ the Driver/Supervisor app; the old app keeps working for login/trips, but does n
    `sos 0001`, `mechanical 0001` (this drops only the columns listed above: new photos / emergency details /
    inspection flags).
 4. Restart and verify `/api/v1/health/`.
+
+## 10. Admin cannot sign in and there is no shell (e.g. Render Free)
+
+See `docs/ADMIN_PASSWORD_RECOVERY.md`: one-time, environment-authorised recovery of an existing Admin's password
+(`python manage.py reset_admin_password`, run by `start.sh`). Migration `accounts 0003_admin_password_reset` is additive
+(one new table); run `python manage.py migrate` as usual.

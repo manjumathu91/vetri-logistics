@@ -1,12 +1,15 @@
 """Business logic for accounts. Views and serializers call these; they hold no rules themselves."""
+import hashlib
 import re
 
-from django.db import transaction
+from django.contrib.auth.password_validation import validate_password as run_password_validators
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from apps.core.constants import Role
 
-from .models import User
+from .models import AdminPasswordReset, User
 
 
 def revoke_all_tokens(user):
@@ -95,3 +98,94 @@ def phone_in_use(raw, exclude_pk=None):
     if exclude_pk is not None:
         qs = qs.exclude(pk=exclude_pk)
     return qs.exists()
+
+
+# --- One-time Admin password recovery (hosts without shell access) -------------------------------------------------
+RESET_TOKEN_MIN_LENGTH = 32
+
+
+class AdminResetError(Exception):
+    """The recovery was refused. The message is safe to print: it never contains a password or a token."""
+
+
+def find_admin_for_recovery(identifier):
+    """The single ACTIVE Admin account named by `identifier` (exact username, or email ignoring case).
+
+    Raises AdminResetError for anything else: unknown account, Manager/Supervisor/Driver, inactive account.
+    The recovery never touches those, never reactivates an account and never creates one."""
+    identifier = (identifier or "").strip()
+    if not identifier:
+        raise AdminResetError("No Admin username/email was given.")
+    user = User.objects.filter(username=identifier).first()
+    if user is None and "@" in identifier:
+        user = User.objects.filter(email__iexact=identifier).first()
+    if user is None:
+        raise AdminResetError("No account matches the given username/email. Nothing was changed.")
+    if user.role != Role.ADMIN:
+        raise AdminResetError("That account is not an Admin account. Nothing was changed.")
+    if not user.is_active:
+        raise AdminResetError("That Admin account is inactive. Nothing was changed (it is not reactivated here).")
+    return user
+
+
+def token_fingerprint(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def redeem_admin_password_reset(*, identifier, token, new_password):
+    """Set a new password for ONE existing Admin, once per token. Returns the user.
+
+    * the token must be long and random (>= 32 characters) and must never have been redeemed before;
+    * only an existing, active Admin can be targeted; every other account is refused;
+    * the new password must pass the project's password validators;
+    * the password is applied through set_password(), so all of that Admin's JWT refresh tokens are revoked;
+    * nothing else is read or written (no other user, trip, vehicle or document is touched)."""
+    token = token or ""
+    if len(token) < RESET_TOKEN_MIN_LENGTH:
+        raise AdminResetError(f"The reset token must be at least {RESET_TOKEN_MIN_LENGTH} characters long.")
+    if not new_password:
+        raise AdminResetError("No new password was given.")
+    fingerprint = token_fingerprint(token)
+    if AdminPasswordReset.objects.filter(token_fingerprint=fingerprint).exists():
+        raise AdminResetError("This reset token has already been used. Generate a new token for another reset.")
+    user = find_admin_for_recovery(identifier)
+    try:
+        run_password_validators(new_password, user=user)
+    except DjangoValidationError as exc:
+        raise AdminResetError("The new password was rejected: " + " ".join(exc.messages))
+    try:
+        with transaction.atomic():
+            # The unique fingerprint is the race guard: of two concurrent redemptions only one can insert it.
+            AdminPasswordReset.objects.create(token_fingerprint=fingerprint, user=user, username=user.get_username())
+            set_password(user, new_password)
+    except IntegrityError:
+        raise AdminResetError("This reset token has already been used. Generate a new token for another reset.")
+    return user
+
+
+def describe_login_account(identifier):
+    """Read-only facts about the account a web login identifier points to, for diagnostics. Never returns or
+    prints the password hash, the salt or any secret. Returns a dict (`found` False when nothing matches)."""
+    from django.contrib.auth.hashers import identify_hasher
+
+    identifier = (identifier or "").strip()
+    user = User.objects.filter(username=identifier).first()
+    via = "username"
+    if user is None and "@" in identifier:
+        user = User.objects.filter(email__iexact=identifier).first()
+        via = "email"
+    if user is None:
+        return {"found": False}
+    info = {
+        "found": True, "matched_by": via, "username": user.get_username(), "role": user.role,
+        "is_active": user.is_active, "last_login": user.last_login,
+        "has_usable_password": user.has_usable_password(),
+        "hash_algorithm": None, "hash_current": None,
+    }
+    try:
+        hasher = identify_hasher(user.password)
+        info["hash_algorithm"] = hasher.algorithm
+        info["hash_current"] = not hasher.must_update(user.password)
+    except ValueError:
+        info["hash_algorithm"] = "UNRECOGNISED"
+    return info

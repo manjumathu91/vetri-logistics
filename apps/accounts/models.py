@@ -69,3 +69,22 @@ class User(AbstractUser):
     @property
     def is_driver_role(self):
         return self.role == Role.DRIVER
+
+
+class AdminPasswordReset(models.Model):
+    """One row per redeemed Admin password-recovery token (see services.redeem_admin_password_reset).
+
+    It is the one-time guard and the audit trail of the environment-driven recovery used where no shell is
+    available (e.g. Render Free). It stores NO password and NO token: only a SHA-256 fingerprint of the token,
+    which is unique, so the same token can never be redeemed twice, even by two processes at once."""
+
+    token_fingerprint = models.CharField(max_length=64, unique=True)
+    user = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="password_recoveries")
+    username = models.CharField(max_length=150)
+    used_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-used_at"]
+
+    def __str__(self):
+        return f"Admin password recovery for {self.username} at {self.used_at:%Y-%m-%d %H:%M}"

@@ -3,6 +3,8 @@
 Pages are Django templates; the data is loaded by JavaScript from the EXISTING REST API (same permissions, same
 validation, same business rules), using the login session + CSRF token. No business logic is duplicated here.
 """
+import logging
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
@@ -20,6 +22,8 @@ from apps.core.constants import Role
 
 from .auth import WEB_ROLES
 from .modules import AREAS, build_modules
+
+logger = logging.getLogger("vetri.security")
 
 MAX_FAILURES = 5
 LOCK_SECONDS = 600
@@ -43,6 +47,21 @@ def _resolve_username(identifier):
         if match:
             return match.get_username()
     return identifier
+
+
+def _failure_reason(identifier, password):
+    """Why a web sign-in failed, for the SERVER LOG only. The browser always gets the same generic message, so this
+    cannot be used to find out which accounts exist. It never includes the password."""
+    if not identifier or not password:
+        return "empty_field"
+    account = User.objects.filter(username=_resolve_username(identifier)).first()
+    if account is None:
+        return "no_such_user"
+    if not account.is_active:
+        return "inactive_account"
+    if not account.has_usable_password():
+        return "unusable_password_hash"
+    return "password_mismatch"
 
 
 def root(request):
@@ -70,6 +89,8 @@ class LoginView(View):
         user = authenticate(request, username=_resolve_username(identifier), password=password) if identifier and password else None
         if user is None:
             cache.set(key, cache.get(key, 0) + 1, LOCK_SECONDS)
+            logger.warning("Failed web login identifier=%r reason=%s ip=%s",
+                           identifier[:150], _failure_reason(identifier, password), _client_ip(request))
             ctx["error"] = "Incorrect username/email or password, or the account is not active."
             return render(request, self.template, ctx, status=400)
         if user.role not in WEB_ROLES:
