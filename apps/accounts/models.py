@@ -88,3 +88,21 @@ class AdminPasswordReset(models.Model):
 
     def __str__(self):
         return f"Admin password recovery for {self.username} at {self.used_at:%Y-%m-%d %H:%M}"
+class AdminCreationRecord(models.Model):
+    """One-time audit record for environment-authorized Admin creation."""
+
+    token_fingerprint = models.CharField(max_length=64, unique=True)
+    user = models.ForeignKey(
+        User,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name="admin_creation_records",
+    )
+    username = models.CharField(max_length=150)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Admin creation for {self.username}"
