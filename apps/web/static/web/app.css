@@ -1,7 +1,7 @@
 /* ===== Vetri Logistics dashboard theme ===== */
 :root {
   --sidebar-w: 264px; --brand: #1565c0; --brand-dark: #0b3d75; --accent: #f5a623;
-  --ink: #1b2a41; --muted: #6b7a90; --line: #e6ebf2; --bg: #f3f6fb; --radius: 14px;
+  --ink: #1b2a41; --muted: #4f5d73; --line: #e6ebf2; --bg: #f3f6fb; --radius: 14px;
   --shadow: 0 1px 2px rgba(16,42,80,.05), 0 6px 18px rgba(16,42,80,.07);
 }
 body { background: var(--bg); color: var(--ink); font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: .94rem; -webkit-font-smoothing: antialiased; }
@@ -35,7 +35,7 @@ h1, h2, h3, h4, h5, h6 { font-weight: 650; letter-spacing: -.01em; }
 .stat-card.bad .value { color: #c62828; }
 
 /* tables */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; }
 .table { --bs-table-bg: transparent; margin-bottom: 0; }
 .table thead th { background: #f7f9fc; color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 650; border-bottom: 1px solid var(--line); }
 .table td, .table th { vertical-align: middle; white-space: nowrap; padding: .75rem .9rem; }
@@ -130,3 +130,54 @@ h1, h2, h3, h4, h5, h6 { font-weight: 650; letter-spacing: -.01em; }
     border: 0; background: transparent; color: #6b7280; cursor: pointer; border-radius: 0 .5rem .5rem 0;
 }
 .pw-toggle:hover, .pw-toggle:focus-visible { color: #111827; outline: none; box-shadow: inset 0 0 0 2px rgba(37, 99, 235, .45); }
+
+/* contrast (WCAG AA) */
+.btn-outline-danger { --bs-btn-color: #b02a37; --bs-btn-border-color: #b02a37; --bs-btn-hover-bg: #b02a37; --bs-btn-hover-border-color: #b02a37; }
+
+/* phones: larger tap targets and text, nothing wider than the screen */
+@media (max-width: 767px) {
+  .badge { font-size: .75rem; }
+  .btn-sm { min-height: 36px; min-width: 36px; }
+  .stat-card a.small, .card-header a.small { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .main, #page, #page .card, #page .card-body, .table-wrap { min-width: 0; max-width: 100%; }
+}
+
+/* long option labels must not widen the page */
+.form-select.w-auto { max-width: 100%; }
+.form-select { padding-right: 2.25rem; }
+@media (max-width: 767px) { .sidebar:not(.open) { box-shadow: none; } }
+
+/* ===== Highway theme: asphalt, lane markings, signal amber ===== */
+:root { --asphalt: #1d2126; --signal: #ffb400; --brand: #0a5c46; --brand-dark: #07412f; --bg: #eef0ee; --ink: #1d2126; --muted: #4f575f; --line: #d5d9d6; --radius: 8px; }
+body { font-family: "Barlow", system-ui, sans-serif; font-size: 1rem; }
+h1, h2, h3, h4, h5, .stat-card .value, .brand { font-family: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif; letter-spacing: 0; }
+.sidebar { background: var(--asphalt); border-right: 4px solid var(--signal); box-shadow: none; }
+.sidebar .brand i { background: var(--signal); color: var(--asphalt); border-radius: 6px; }
+.role-pill { background: #fff; color: var(--asphalt); border: 2px solid var(--asphalt); outline: 2px solid #fff; border-radius: 4px; }
+.sidebar .nav-link { color: #c9cfd6; border-radius: 4px; }
+.sidebar .nav-link.active { background: var(--signal); color: var(--asphalt); box-shadow: none; }
+.topbar { background: #fff; backdrop-filter: none; border-bottom: 0; }
+/* the road: a lane marking under the header that moves once when a page opens */
+.topbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--asphalt) repeating-linear-gradient(90deg, var(--signal) 0 28px, transparent 28px 48px) 0 2px / 100% 2px no-repeat; animation: lane 1.2s ease-out 1; }
+@keyframes lane { from { background-position: -192px 2px; } to { background-position: 0 2px; } }
+.card { box-shadow: none; }
+/* dashboard numbers as road signs */
+.stat-card, .stat-card.card { background: var(--brand); color: #fff; border: 3px solid #fff; outline: 2px solid var(--brand); }
+.stat-card::before { display: none; }
+.stat-card .text-muted { color: #e3f1ec !important; }
+.stat-card a { color: #fff; }
+.stat-card.warn { background: var(--signal); color: var(--asphalt); outline-color: var(--signal); }
+.stat-card.warn .text-muted, .stat-card.warn a { color: var(--asphalt) !important; }
+.stat-card.bad { background: #b3261e; outline-color: #b3261e; }
+.stat-card.bad .value { color: #fff; }
+.stat-card .value { font-size: 2.4rem; }
+.table thead th { background: var(--asphalt); color: #fff; text-transform: none; letter-spacing: 0; font-size: .9rem; }
+.table tbody tr:hover { background: #fff6dc; }
+.btn { border-radius: 6px; }
+.btn-primary { background: var(--brand); box-shadow: none; }
+.btn-primary:hover { background: var(--brand-dark); }
+.form-control, .form-select { border-radius: 6px; }
+.form-control:focus, .form-select:focus { border-color: var(--brand); box-shadow: 0 0 0 .2rem rgba(10,92,70,.2); }
+.login-hero { background: var(--asphalt); border-right: 8px solid var(--signal); }
+.brand-icon { color: var(--brand); }
+@media (prefers-reduced-motion: reduce) { .topbar::after { animation: none; } * { transition: none !important; } }

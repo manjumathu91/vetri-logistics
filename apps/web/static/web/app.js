@@ -9,7 +9,7 @@
   // ---------------------------------------------------------------- helpers
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const get = (o, path) => path.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
-  const cookie = (n) => (document.cookie.split("; ").find((c) => c.startsWith(n + "=")) || "").split("=")[1] || "";
+  const csrfToken = () => (document.querySelector("[name=csrfmiddlewaretoken]") || {}).value || "";
   const fmtDate = (v) => (v ? new Date(v).toLocaleDateString() : "—");
   const fmtDateTime = (v) => (v ? new Date(v).toLocaleString() : "—");
   const title = (s) => String(s ?? "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
@@ -28,7 +28,7 @@
     return parts.filter(Boolean).join(" · ") || `Request failed (${status}).`;
   }
   async function api(url, { method = "GET", body = null, form = false } = {}) {
-    const headers = { Accept: "application/json", "X-CSRFToken": cookie("csrftoken") };
+    const headers = { Accept: "application/json", "X-CSRFToken": csrfToken() };
     if (body && !form) headers["Content-Type"] = "application/json";
     const res = await fetch(url, { method, headers, body: body && !form ? JSON.stringify(body) : body, credentials: "same-origin" });
     if (res.status === 204) return null;
@@ -44,7 +44,7 @@
     const el = document.createElement("div");
     el.className = `toast align-items-center text-bg-${kind} border-0`;
     el.setAttribute("role", "alert");
-    el.innerHTML = `<div class="d-flex"><div class="toast-body">${esc(msg)}</div><button class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>`;
+    el.innerHTML = `<div class="d-flex"><div class="toast-body">${esc(msg)}</div><button class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button></div>`;
     document.getElementById("toasts").appendChild(el);
     const t = new bootstrap.Toast(el, { delay: kind === "danger" ? 7000 : 3500 });
     el.addEventListener("hidden.bs.toast", () => el.remove());
@@ -128,7 +128,7 @@
     try { original = editing ? await api(`${mod.endpoint}${row.id}/`) : null; } catch (e) { box.innerHTML = `<div class="modal-body text-danger">${esc(e.message)}</div>`; return; }
     const fields = mod.form.filter((f) => (editing ? !f.create_only : !f.edit_only));
     const inputs = await Promise.all(fields.map((f) => inputHtml(f, editing ? get(original, f.name) : f.value)));
-    box.innerHTML = `<form class="modal-form" novalidate><div class="modal-header"><h2 class="h5 modal-title">${editing ? "Edit" : "Add"} — ${esc(mod.title)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    box.innerHTML = `<form class="modal-form" novalidate><div class="modal-header"><h2 class="h5 modal-title">${editing ? "Edit" : "Add"} — ${esc(mod.title)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
       <div class="modal-body"><div class="alert alert-danger form-alert d-none"></div><div class="row g-3">${inputs.join("")}</div></div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-primary" type="submit">${editing ? "Save changes" : "Create"}</button></div></form>`;
     const formEl = box.querySelector("form");
@@ -152,7 +152,7 @@
       const f = { name: prompt.field, label: prompt.label, type: prompt.type === "select" ? "select" : prompt.type === "password" ? "password" : "textarea", required: prompt.required, lookup: prompt.lookup };
       promptHtml = `<div class="mt-3">${(await inputHtml(f, "")).replace('class="col-md-6"', "")}</div>`;
     }
-    box.innerHTML = `<form class="modal-form" novalidate><div class="modal-header"><h2 class="h5 modal-title">${esc(t)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    box.innerHTML = `<form class="modal-form" novalidate><div class="modal-header"><h2 class="h5 modal-title">${esc(t)}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
       <div class="modal-body"><p class="mb-0">${esc(message || "")}</p>${promptHtml}</div>
       <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-${danger ? "danger" : "primary"}" type="submit">Confirm</button></div></form>`;
     modalOf("confirmModal").show();
@@ -197,7 +197,7 @@
   }
   async function listPage() {
     const mod = cfg;
-    const filtersHtml = (mod.filters || []).map((f) => `<select class="form-select form-select-sm w-auto" data-filter="${esc(f.name)}"><option value="">${esc(f.label)}: all</option>${f.choices.map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("")}</select>`).join("");
+    const filtersHtml = (mod.filters || []).map((f) => `<select class="form-select form-select-sm w-auto" data-filter="${esc(f.name)}" aria-label="Filter by ${esc(f.label)}"><option value="">${esc(f.label)}: all</option>${f.choices.map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("")}</select>`).join("");
     const toolbarActs = (mod.toolbar || []).map((a, i) => `<button class="btn btn-sm btn-outline-secondary" data-toolbar="${i}">${esc(a.label)}</button>`).join("");
     page.innerHTML = `${mod.read_only_note ? `<div class="alert alert-info py-2">${esc(mod.read_only_note)}</div>` : ""}
       <div class="card"><div class="card-body">
@@ -206,7 +206,7 @@
           ${filtersHtml}${toolbarActs}
           ${mod.can_create ? '<button class="btn btn-sm btn-primary ms-auto" id="addBtn"><i class="bi bi-plus-lg"></i> Add</button>' : ""}
         </div>
-        <div class="table-wrap"><table class="table table-hover table-sm align-middle mb-0"><thead><tr>${mod.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}<th></th></tr></thead><tbody id="rows"><tr><td colspan="99" class="text-muted">Loading…</td></tr></tbody></table></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="table table-hover table-sm align-middle mb-0"><thead><tr>${mod.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}<th><span class="visually-hidden">Actions</span></th></tr></thead><tbody id="rows"><tr><td colspan="99" class="text-muted">Loading…</td></tr></tbody></table></div>
         <div class="d-flex justify-content-between align-items-center mt-3"><small class="text-muted" id="count"></small><div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" id="prev">Previous</button><button class="btn btn-outline-secondary" id="next">Next</button></div></div>
       </div></div>`;
     const body = document.getElementById("rows");
@@ -321,7 +321,7 @@
       <div class="col-lg-4"><div class="card h-100"><div class="card-header">Expenses by status (count)</div><div class="card-body"><div class="chart-box"><canvas id="c3"></canvas></div></div></div></div>
     </div>
     <div class="row g-3 mb-3">
-      <div class="col-lg-7"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Waiting for my action</span><a class="small" href="${base}trips/">All trips</a></div><div class="table-wrap"><table class="table table-sm mb-0"><thead><tr><th>Trip</th><th>Route</th><th>Supervisor</th><th>Driver</th><th>Status</th></tr></thead><tbody>
+      <div class="col-lg-7"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Waiting for my action</span><a class="small" href="${base}trips/">All trips</a></div><div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="table table-sm mb-0"><thead><tr><th>Trip</th><th>Route</th><th>Supervisor</th><th>Driver</th><th>Status</th></tr></thead><tbody>
         ${(d.approval_queue || []).map((q) => `<tr><td>${esc(q.trip_no)}</td><td>${esc(q.origin)} → ${esc(q.destination)}</td><td>${esc(q.supervisor_name)}</td><td>${esc(q.driver_name)}</td><td>${badge(q.status)}</td></tr>`).join("") || '<tr><td colspan="5" class="text-muted text-center py-3">Nothing waiting.</td></tr>'}</tbody></table></div></div></div>
       <div class="col-lg-5"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span class="text-danger"><i class="bi bi-exclamation-octagon"></i> Active SOS</span><a class="small" href="${base}sos/">All SOS</a></div><ul class="list-group list-group-flush">
         ${(d.sos.latest_active || []).map((s) => `<li class="list-group-item"><div class="d-flex justify-content-between"><strong>${esc(s.category_display)}</strong>${badge(s.status)}</div><div class="small text-muted">${esc(s.driver_name)} · ${esc(s.trip_no || "no trip")} · ${esc(s.location_text)}</div></li>`).join("") || '<li class="list-group-item text-muted">No active alerts.</li>'}</ul></div></div>
@@ -347,23 +347,34 @@
     const totals = rep.totals ? `<div class="row g-2 mb-3">${Object.entries(rep.totals).filter(([, v]) => typeof v !== "object").map(([k, v]) => `<div class="col-6 col-md-3"><div class="card"><div class="card-body py-2"><div class="small text-muted">${esc(title(k))}</div><div class="fw-bold">${esc(v ?? "—")}</div></div></div></div>`).join("")}</div>` : "";
     if (!rows.length) return totals + '<p class="text-muted">No data for this period.</p>';
     const cols = Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== "object");
-    return totals + `<div class="table-wrap"><table class="table table-sm table-striped"><thead><tr>${cols.map((c) => `<th>${esc(title(c))}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c] ?? "—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    return totals + `<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="table table-sm table-striped"><thead><tr>${cols.map((c) => `<th>${esc(title(c))}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c] ?? "—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   async function reportsPage() {
-    const today = new Date().toISOString().slice(0, 10), from = new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10);
+    const localDay = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    const today = localDay(Date.now()), from = localDay(Date.now() - 29 * 864e5);
     page.innerHTML = `<div class="card mb-3"><div class="card-body"><form class="row g-2 align-items-end" id="rf">
-      <div class="col-md-3"><label class="form-label small">Report</label><select class="form-select form-select-sm" name="report">${cfg.reports.map((r) => `<option value="${esc(r.url)}">${esc(r.label)}</option>`).join("")}</select></div>
-      <div class="col-md-2"><label class="form-label small">From</label><input class="form-control form-control-sm" type="date" name="date_from" value="${from}"></div>
-      <div class="col-md-2"><label class="form-label small">To</label><input class="form-control form-control-sm" type="date" name="date_to" value="${today}"></div>
-      <div class="col-md-5 d-flex gap-2"><button class="btn btn-sm btn-primary" type="submit">Run report</button><a class="btn btn-sm btn-outline-secondary" id="csv" href="#"><i class="bi bi-download"></i> CSV</a></div></form></div></div><div id="rout"></div>`;
+      <div class="col-md-3"><label class="form-label small" for="r_report">Report</label><select class="form-select form-select-sm" id="r_report" name="report">${cfg.reports.map((r) => `<option value="${esc(r.url)}">${esc(r.label)}</option>`).join("")}</select></div>
+      <div class="col-md-2"><label class="form-label small" for="r_date_from">From</label><input class="form-control form-control-sm" type="date" id="r_date_from" name="date_from" value="${from}"></div>
+      <div class="col-md-2"><label class="form-label small" for="r_date_to">To</label><input class="form-control form-control-sm" type="date" id="r_date_to" name="date_to" value="${today}"></div>
+      <div class="col-md-5 d-flex gap-2"><button class="btn btn-sm btn-primary" type="submit">Run report</button><a class="btn btn-sm btn-outline-secondary" id="csv" href="#" role="button"><i class="bi bi-download"></i> CSV</a></div></form></div></div><div id="rout"></div>`;
     const f = document.getElementById("rf");
     const url = () => `${f.elements.report.value}?${qs({ date_from: f.elements.date_from.value, date_to: f.elements.date_to.value })}`;
     async function run() {
-      document.getElementById("csv").href = url() + "&export=csv";
       const out = document.getElementById("rout"); out.textContent = "Loading…";
       try { out.innerHTML = reportTable(await api(url())); } catch (e) { out.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; }
     }
     f.addEventListener("submit", (ev) => { ev.preventDefault(); run(); });
+    document.getElementById("csv").addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      try {
+        const res = await fetch(url() + "&export=csv", { credentials: "same-origin" });
+        if (res.status === 401) { location.href = "/login/?next=" + encodeURIComponent(location.pathname); return; }
+        if (!res.ok) throw new Error(`Download failed (${res.status}).`);
+        const name = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "report.csv";
+        const a = document.createElement("a"); a.href = URL.createObjectURL(await res.blob()); a.download = name;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      } catch (e) { toast(e.message, "danger"); }
+    });
     run();
   }
   async function systemPage() {
@@ -423,6 +434,7 @@
   })();
 
   // ---------------------------------------------------------------- boot
+  document.getElementById("menuToggle").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
   const pages = { dashboard: dashboardPage, crud: listPage, reports: reportsPage, system: systemPage, activity: activityPage };
   (pages[cfg.kind] || listPage)().catch((e) => { page.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; });
 })();

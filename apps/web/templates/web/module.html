@@ -14,7 +14,7 @@
   </nav>
   <div class="flex-grow-1 main">
     <header class="topbar d-flex align-items-center px-3">
-      <button class="btn btn-sm btn-outline-secondary d-md-none me-2" type="button" onclick="document.getElementById('sidebar').classList.toggle('open')" aria-label="Toggle menu"><i class="bi bi-list"></i></button>
+      <button class="btn btn-sm btn-outline-secondary d-md-none me-2" type="button" id="menuToggle" aria-label="Toggle menu"><i class="bi bi-list"></i></button>
       <h1 class="h5 mb-0">{{ module.title }}</h1>
       <div class="ms-auto d-flex align-items-center gap-3">
         <span class="small text-muted d-none d-sm-inline"><i class="bi bi-person-circle"></i> {{ request.user.get_full_name|default:request.user.username }} ({{ role }})</span>
@@ -27,7 +27,7 @@
 <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toasts"></div>
 <div class="modal fade" id="formModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"></div></div></div>
 <div class="modal fade" id="confirmModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content"></div></div></div>
-<div class="offcanvas offcanvas-end" tabindex="-1" id="detailPanel" style="width:min(680px,100vw)"><div class="offcanvas-header"><h2 class="h5 offcanvas-title">Details</h2><button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button></div><div class="offcanvas-body"></div></div>
+<div class="offcanvas offcanvas-end" tabindex="-1" id="detailPanel" style="width:min(680px,100vw)"><div class="offcanvas-header"><h2 class="h5 offcanvas-title">Details</h2><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button></div><div class="offcanvas-body"></div></div>
 {{ module|json_script:"module-config" }}
 <script id="page-meta" type="application/json">{"area": "{{ area }}", "role": "{{ role }}", "api": "/api/v1/"}</script>
 {% endblock %}
