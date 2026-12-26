@@ -220,7 +220,10 @@
         document.getElementById("prev").disabled = !data.previous; document.getElementById("next").disabled = !data.next;
         if (!rows.length) { body.innerHTML = `<tr><td colspan="99" class="text-center text-muted py-4">No records found.</td></tr>`; return; }
         body.innerHTML = rows.map((r, i) => `<tr>${mod.columns.map((c) => `<td>${cell(c, r)}</td>`).join("")}<td class="text-end">${rowButtons(r, i)}</td></tr>`).join("");
-      } catch (e) { body.innerHTML = `<tr><td colspan="99" class="text-danger">${esc(e.message)}</td></tr>`; }
+      } catch (e) {
+        // The last record on a later page was removed: step back instead of showing "Invalid page".
+        if (e.status === 404 && state.page > 1) { state.page--; return load(); }
+        body.innerHTML = `<tr><td colspan="99" class="text-danger">${esc(e.message)}</td></tr>`; }
     }
     function rowButtons(r, i) {
       const b = [];
@@ -295,30 +298,60 @@
 
   // ---------------------------------------------------------------- dashboard
   const charts = [];
-  function chart(id, type, labels, data, label) {
+  // Horizontal bars with the value written in each label; zero rows are hidden so the chart stays readable.
+  function chart(id, obj) {
     const el = document.getElementById(id); if (!el || !window.Chart) return;
-    charts.push(new Chart(el, { type, data: { labels, datasets: [{ label, data, backgroundColor: ["#0d47a1", "#198754", "#f59e0b", "#dc3545", "#6f42c1", "#0dcaf0", "#fd7e14", "#20c997", "#6c757d", "#d63384"] }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: type === "doughnut", position: "bottom" } }, scales: type === "doughnut" ? {} : { y: { beginAtZero: true, ticks: { precision: 0 } } } } }));
+    const rows = Object.entries(obj).map(([k, v]) => [title(k), Number(v)]).filter(([, v]) => v > 0);
+    if (!rows.length) { el.parentElement.innerHTML = '<p class="chart-empty">No data yet.</p>'; return; }
+    charts.push(new Chart(el, { type: "bar", data: { labels: rows.map(([k, v]) => `${k}: ${v}`), datasets: [{ data: rows.map(([, v]) => v), backgroundColor: "#2563eb", hoverBackgroundColor: "#173e9c", borderRadius: 4, maxBarThickness: 22 }] },
+      options: { indexAxis: "y", animation: false, responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { ticks: { autoSkip: false } } } } }));
+  }
+  const BOARD = [
+    ["Planning", ["CREATED", "ASSIGNED_TO_SUPERVISOR", "MANAGER_CORRECTION"]],
+    ["Approval", ["SUBMITTED_TO_MANAGER", "MANAGER_APPROVED"]],
+    ["On the road", ["ADMIN_APPROVED", "IN_PROGRESS"]],
+    ["Closing", ["COMPLETED", "COMPLETION_SUBMITTED", "COMPLETION_APPROVED", "COMPLETION_RETURNED"]],
+    ["Closed", ["CLOSED"]],
+  ];
+  let seenStatus = null; // trip id -> status at the last refresh, to highlight cards that moved
+  function boardHtml(trips, counts, base) {
+    const cols = BOARD.map(([name, statuses]) => {
+      const total = statuses.reduce((n, k) => n + (counts[k] || 0), 0);
+      const rows = trips.filter((r) => statuses.includes(r.status)).slice(0, 5);
+      const cards = rows.map((r) => `<button type="button" class="trip-card ${seenStatus && seenStatus[r.id] !== r.status ? "moved" : ""}" data-trip="${esc(r.id)}"><strong>${esc(r.trip_no || "Draft trip")}</strong><span>${esc(r.origin)} → ${esc(r.destination)}</span>${badge(r.status)}</button>`).join("");
+      return `<section class="board-col"><h3>${name}<span>${total}</span></h3>${cards || `<p class="empty">${total ? "Open Trips to see these" : "No trips"}</p>`}${rows.length && total > rows.length ? `<a href="${esc(base)}trips/">+${total - rows.length} more</a>` : ""}</section>`;
+    }).join("");
+    return `<h2 class="h6">Trips by status</h2><div class="board mb-3">${cols}</div>`;
+  }
+  function countUp(root) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    root.querySelectorAll(".stat-card .value").forEach((el) => {
+      const end = Number(el.textContent); if (!Number.isInteger(end) || end < 1) return;
+      const start = performance.now();
+      const step = (now) => { const p = Math.min(1, (now - start) / 600); el.textContent = Math.round(end * p); if (p < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
   }
   const stat = (label, value, tone = "", href = "") => `<div class="col-6 col-lg-3"><div class="card stat-card ${tone} shadow-sm h-100"><div class="card-body py-3"><div class="text-muted small">${esc(label)}</div><div class="value">${esc(value)}</div>${href ? `<a class="small stretched-link" href="${esc(href)}">View</a>` : ""}</div></div></div>`;
-  async function dashboardPage() {
+  async function dashboardPage(refresh = false) {
     const base = `/app/${meta.area}/`;
     let d;
-    try { d = await api(`${API}reports/dashboard/`); } catch (e) { page.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; return; }
-    const [recent, notes] = await Promise.all([api(`${API}trip-updates/?page_size=6`).catch(() => null), api(`${API}notifications/?page_size=5`).catch(() => null)]);
+    try { d = await api(`${API}reports/dashboard/`); } catch (e) { if (!refresh) page.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; return; }
+    const [list, recent, notes] = await Promise.all([api(`${API}trips/?page_size=100`).catch(() => null), api(`${API}trip-updates/?page_size=6`).catch(() => null), api(`${API}notifications/?page_size=5`).catch(() => null)]);
     const t = d.trips, a = d.approvals, m = d.mechanical_issues, tot = d.totals, c = d.compliance;
-    let html = `<div class="row g-3 mb-3">
-      ${stat("Total trips", t.total, "", base + "trips/")}${stat("Active trips", t.in_progress, "good", base + "trips/")}
-      ${stat("Pending approvals", a.total, a.total ? "warn" : "", base + "trips/")}${stat("Needs my approval", a.awaiting_my_approval, a.awaiting_my_approval ? "warn" : "", base + "trips/")}
-      ${stat("Active SOS alerts", d.sos.active, d.sos.active ? "bad" : "good", base + "sos/")}${stat("Open mechanical issues", m.open, m.open ? "warn" : "good", base + "issues/")}
-      ${stat("In repair", m.in_progress, "", base + "issues/")}${stat("Resolved issues", m.resolved, "good", base + "issues/")}
-      ${tot ? stat("Drivers (active / total)", `${tot.drivers.active} / ${tot.drivers.total}`, "", base + "drivers/") + stat("Supervisors (active / total)", `${tot.supervisors.active} / ${tot.supervisors.total}`, "", base + "supervisors/") + stat("Vehicles (active / total)", `${tot.vehicles.active} / ${tot.vehicles.total}`, "", base + "vehicles/") : ""}
-      ${stat("Expenses awaiting Manager decision", a.expenses_awaiting_manager, a.expenses_awaiting_manager ? "warn" : "", base + "expenses/")}
-    </div>
+    const trips = (list && list.results) || [];
+    const more = [["Total trips", t.total, "trips/"], ["Open issues", m.open, "issues/"], ["In repair", m.in_progress, "issues/"], ["Resolved issues", m.resolved, "issues/"],
+      ...(tot ? [["Drivers", `${tot.drivers.active} / ${tot.drivers.total}`, "drivers/"], ["Supervisors", `${tot.supervisors.active} / ${tot.supervisors.total}`, "supervisors/"], ["Vehicles", `${tot.vehicles.active} / ${tot.vehicles.total}`, "vehicles/"]] : []),
+      ["Expenses to approve", a.expenses_awaiting_manager, "expenses/"], ["Rejected / cancelled trips", ["MANAGER_REJECTED", "ADMIN_REJECTED", "CANCELLED"].reduce((n, k) => n + (t.by_status[k] || 0), 0), "trips/"]];
+    let html = `${d.sos.active ? `<a class="sos-strip" href="${base}sos/"><i class="bi bi-exclamation-octagon-fill"></i> ${esc(d.sos.active)} active SOS alert(s). Open now</a>` : ""}
     <div class="row g-3 mb-3">
-      <div class="col-lg-4"><div class="card h-100"><div class="card-header">Trips by status</div><div class="card-body"><div class="chart-box"><canvas id="c1"></canvas></div></div></div></div>
-      <div class="col-lg-4"><div class="card h-100"><div class="card-header">Mechanical issues by category</div><div class="card-body"><div class="chart-box"><canvas id="c2"></canvas></div></div></div></div>
-      <div class="col-lg-4"><div class="card h-100"><div class="card-header">Expenses by status (count)</div><div class="card-body"><div class="chart-box"><canvas id="c3"></canvas></div></div></div></div>
+      ${stat("Active trips", t.in_progress, "", base + "trips/")}${stat("Needs my approval", a.awaiting_my_approval, a.awaiting_my_approval ? "warn" : "", base + "trips/")}
+      ${stat("Pending approvals", a.total, a.total ? "warn" : "", base + "trips/")}${stat("Active SOS alerts", d.sos.active, d.sos.active ? "bad" : "", base + "sos/")}
+    </div>
+    <div class="chips mb-3">${more.map(([l, v, h]) => `<a href="${esc(base + h)}">${esc(l)} <strong>${esc(v)}</strong></a>`).join("")}</div>
+    ${boardHtml(trips, t.by_status, base)}
+    <div class="row g-3 mb-3">
+      <div class="col-lg-4"><div class="card h-100"><div class="card-header">Trips by status</div><div class="card-body"><div class="chart-box"><canvas id="c1" role="img" aria-label="Trips by status"></canvas></div></div></div></div><div class="col-lg-4"><div class="card h-100"><div class="card-header">Mechanical issues by category</div><div class="card-body"><div class="chart-box"><canvas id="c2" role="img" aria-label="Mechanical issues by category"></canvas></div></div></div></div><div class="col-lg-4"><div class="card h-100"><div class="card-header">Expenses by status (count)</div><div class="card-body"><div class="chart-box"><canvas id="c3" role="img" aria-label="Expenses by status (count)"></canvas></div></div></div></div>
     </div>
     <div class="row g-3 mb-3">
       <div class="col-lg-7"><div class="card h-100"><div class="card-header d-flex justify-content-between"><span>Waiting for my action</span><a class="small" href="${base}trips/">All trips</a></div><div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="table table-sm mb-0"><thead><tr><th>Trip</th><th>Route</th><th>Supervisor</th><th>Driver</th><th>Status</th></tr></thead><tbody>
@@ -335,10 +368,19 @@
         ${((notes && notes.results) || []).map((n) => `<li class="list-group-item ${n.is_read ? "" : "fw-semibold"}">${esc(n.title)}<div class="text-muted fw-normal">${esc(fmtDateTime(n.created_at))}</div></li>`).join("") || '<li class="list-group-item text-muted">No notifications.</li>'}</ul></div></div>
     </div>
     <p class="text-muted small mt-3">Generated ${esc(fmtDateTime(d.generated_at))} · pending approvals = trips awaiting Manager (${esc(a.trips_awaiting_manager)}) + trips awaiting Admin (${esc(a.trips_awaiting_admin)}) + expenses awaiting Manager (${esc(a.expenses_awaiting_manager)}).</p>`;
+    charts.splice(0).forEach((c) => c.destroy());
+    const oldBoard = page.querySelector(".board"), scrolled = oldBoard ? oldBoard.scrollLeft : 0, y = window.scrollY;
     page.innerHTML = html;
-    chart("c1", "doughnut", Object.keys(t.by_status).map(title), Object.values(t.by_status), "Trips");
-    chart("c2", "bar", Object.keys(m.by_category).map(title), Object.values(m.by_category), "Issues");
-    chart("c3", "bar", Object.keys(d.expenses.by_status).map(title), Object.values(d.expenses.by_status).map((x) => x.count), "Expenses");
+    if (refresh) { page.querySelector(".board").scrollLeft = scrolled; window.scrollTo(0, y); }
+    page.querySelectorAll("[data-trip]").forEach((el) => el.addEventListener("click", () => openTripDetail(trips.find((r) => String(r.id) === el.dataset.trip))));
+    chart("c1", t.by_status);
+    chart("c2", m.by_category);
+    chart("c3", Object.fromEntries(Object.entries(d.expenses.by_status).map(([k, x]) => [k, x.count])));
+    seenStatus = Object.fromEntries(trips.map((r) => [r.id, r.status]));
+    if (!refresh) {
+      countUp(page);
+      setInterval(() => { if (!document.hidden && !document.querySelector(".offcanvas.show, .modal.show")) dashboardPage(true); }, 30000);
+    }
   }
 
   // ---------------------------------------------------------------- reports / system / activity
