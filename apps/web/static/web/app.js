@@ -492,6 +492,10 @@
 
   // ---------------------------------------------------------------- boot
   document.getElementById("menuToggle").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
+  // Phones: tapping outside the open menu (or pressing Escape) closes it.
+  const closeMenu = () => document.getElementById("sidebar").classList.remove("open");
+  document.addEventListener("click", (ev) => { if (!ev.target.closest("#sidebar, #menuToggle")) closeMenu(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeMenu(); });
   const pages = { dashboard: dashboardPage, crud: listPage, reports: reportsPage, system: systemPage, activity: activityPage };
   // ---------------------------------------------------------------- my profile
   async function profilePage() {

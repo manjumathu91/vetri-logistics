@@ -201,3 +201,4 @@ h1, h2, h3, h4, h5, h6 { font-weight: 650; letter-spacing: -.01em; }
 .date-filter { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; color: var(--muted); }
 .date-filter input { width: auto; }
 @media (prefers-reduced-motion: no-preference) { #page > .row .card, #page > .card { animation: rise .45s ease-out backwards; } @keyframes rise { from { opacity: 0; translate: 0 10px; } } }
+@media (max-width: 575px) { .stat-icon { font-size: 1.2rem; right: .5rem; top: auto; bottom: .6rem; } }
