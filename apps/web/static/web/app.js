@@ -35,6 +35,8 @@
     let data = null;
     try { data = await res.json(); } catch (_) { /* not JSON */ }
     if (res.status === 401) { location.href = "/login/?next=" + encodeURIComponent(location.pathname); throw new Error("Session expired"); }
+    // Signing in again in another tab changes the token; reload this page to pick up the new one.
+    if (res.status === 403 && JSON.stringify(data).includes("CSRF")) { location.reload(); throw new Error("Page refreshed. Please try again."); }
     if (!res.ok) { const err = new Error(errorText(data, res.status)); err.status = res.status; err.data = data; throw err; }
     return data;
   }
@@ -198,12 +200,13 @@
   async function listPage() {
     const mod = cfg;
     const filtersHtml = (mod.filters || []).map((f) => `<select class="form-select form-select-sm w-auto" data-filter="${esc(f.name)}" aria-label="Filter by ${esc(f.label)}"><option value="">${esc(f.label)}: all</option>${f.choices.map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("")}</select>`).join("");
+    const dateHtml = [["created_from", "From"], ["created_to", "To"]].map(([n, l]) => `<label class="date-filter">${l} <input type="date" class="form-control form-control-sm" data-filter="${n}"></label>`).join("") + '<button type="button" class="btn btn-sm btn-outline-secondary" data-clear><i class="bi bi-x-circle"></i> Clear filters</button>';
     const toolbarActs = (mod.toolbar || []).map((a, i) => `<button class="btn btn-sm btn-outline-secondary" data-toolbar="${i}">${esc(a.label)}</button>`).join("");
     page.innerHTML = `${mod.read_only_note ? `<div class="alert alert-info py-2">${esc(mod.read_only_note)}</div>` : ""}
       <div class="card"><div class="card-body">
         <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
           ${mod.search ? '<input class="form-control form-control-sm w-auto" style="min-width:220px" type="search" placeholder="Search…" id="q" aria-label="Search">' : ""}
-          ${filtersHtml}${toolbarActs}
+          ${filtersHtml}${dateHtml}${toolbarActs}
           ${mod.can_create ? '<button class="btn btn-sm btn-primary ms-auto" id="addBtn"><i class="bi bi-plus-lg"></i> Add</button>' : ""}
         </div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="table table-hover table-sm align-middle mb-0"><thead><tr>${mod.columns.map((c) => `<th>${esc(c.label)}</th>`).join("")}<th><span class="visually-hidden">Actions</span></th></tr></thead><tbody id="rows"><tr><td colspan="99" class="text-muted">Loading…</td></tr></tbody></table></div>
@@ -238,6 +241,11 @@
     let timer;
     const q = document.getElementById("q");
     if (q) q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { state.search = q.value.trim(); state.page = 1; load(); }, 300); });
+    page.querySelector("[data-clear]").addEventListener("click", () => {
+      page.querySelectorAll("[data-filter]").forEach((el) => { el.value = ""; });
+      const box = page.querySelector('input[type="search"], input[placeholder^="Search"]'); if (box) box.value = "";
+      state.filters = {}; state.search = ""; state.page = 1; load();
+    });
     page.querySelectorAll("[data-filter]").forEach((s) => s.addEventListener("change", () => { state.filters[s.dataset.filter] = s.value; state.page = 1; load(); }));
     document.getElementById("prev").onclick = () => { if (state.page > 1) { state.page--; load(); } };
     document.getElementById("next").onclick = () => { state.page++; load(); };
@@ -299,12 +307,18 @@
   // ---------------------------------------------------------------- dashboard
   const charts = [];
   // Horizontal bars with the value written in each label; zero rows are hidden so the chart stays readable.
-  function chart(id, obj) {
+  function chart(id, obj, type = "bar", animate = true) {
     const el = document.getElementById(id); if (!el || !window.Chart) return;
     const rows = Object.entries(obj).map(([k, v]) => [title(k), Number(v)]).filter(([, v]) => v > 0);
     if (!rows.length) { el.parentElement.innerHTML = '<p class="chart-empty">No data yet.</p>'; return; }
-    charts.push(new Chart(el, { type: "bar", data: { labels: rows.map(([k, v]) => `${k}: ${v}`), datasets: [{ data: rows.map(([, v]) => v), backgroundColor: "#2563eb", hoverBackgroundColor: "#173e9c", borderRadius: 4, maxBarThickness: 22 }] },
-      options: { indexAxis: "y", animation: false, responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { ticks: { autoSkip: false } } } } }));
+    const colors = ["#2563eb", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#84cc16", "#f97316", "#64748b"];
+    if (type === "doughnut") {
+      charts.push(new Chart(el, { type, data: { labels: rows.map(([k, v]) => `${k}: ${v}`), datasets: [{ data: rows.map(([, v]) => v), backgroundColor: rows.map((_, i) => colors[i % colors.length]), hoverOffset: 12 }] },
+        options: { animation: animate && { duration: 900 }, responsive: true, maintainAspectRatio: false, layout: { padding: 8 }, plugins: { legend: { position: "bottom" } } } }));
+      return;
+    }
+    charts.push(new Chart(el, { type: "bar", data: { labels: rows.map(([k, v]) => `${k}: ${v}`), datasets: [{ data: rows.map(([, v]) => v), backgroundColor: rows.map((_, i) => colors[i % colors.length]), hoverBorderColor: "#1a1f29", hoverBorderWidth: 2, borderRadius: 6, maxBarThickness: 22 }] },
+      options: { indexAxis: "y", animation: animate && { duration: 900 }, responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { ticks: { autoSkip: false } } } } }));
   }
   const BOARD = [
     ["Planning", ["CREATED", "ASSIGNED_TO_SUPERVISOR", "MANAGER_CORRECTION"]],
@@ -332,7 +346,8 @@
       requestAnimationFrame(step);
     });
   }
-  const stat = (label, value, tone = "", href = "") => `<div class="col-6 col-lg-3"><div class="card stat-card ${tone} shadow-sm h-100"><div class="card-body py-3"><div class="text-muted small">${esc(label)}</div><div class="value">${esc(value)}</div>${href ? `<a class="small stretched-link" href="${esc(href)}">View</a>` : ""}</div></div></div>`;
+  const ICONS = { "Active trips": "truck", "Needs my approval": "check2-circle", "Pending approvals": "hourglass-split", "Active SOS alerts": "exclamation-octagon" };
+  const stat = (label, value, tone = "", href = "") => `<div class="col-6 col-lg-3"><div class="card stat-card ${tone} ${ICONS[label] ? "hue hue-" + ICONS[label] : ""} shadow-sm h-100"><div class="card-body py-3">${ICONS[label] ? `<i class="bi bi-${ICONS[label]} stat-icon" aria-hidden="true"></i>` : ""}<div class="text-muted small">${esc(label)}</div><div class="value">${esc(value)}</div>${href ? `<a class="small stretched-link" href="${esc(href)}">View</a>` : ""}</div></div></div>`;
   async function dashboardPage(refresh = false) {
     const base = `/app/${meta.area}/`;
     let d;
@@ -373,9 +388,9 @@
     page.innerHTML = html;
     if (refresh) { page.querySelector(".board").scrollLeft = scrolled; window.scrollTo(0, y); }
     page.querySelectorAll("[data-trip]").forEach((el) => el.addEventListener("click", () => openTripDetail(trips.find((r) => String(r.id) === el.dataset.trip))));
-    chart("c1", t.by_status);
-    chart("c2", m.by_category);
-    chart("c3", Object.fromEntries(Object.entries(d.expenses.by_status).map(([k, x]) => [k, x.count])));
+    chart("c1", t.by_status, "doughnut", !refresh);
+    chart("c2", m.by_category, "bar", !refresh);
+    chart("c3", Object.fromEntries(Object.entries(d.expenses.by_status).map(([k, x]) => [k, x.count])), "bar", !refresh);
     seenStatus = Object.fromEntries(trips.map((r) => [r.id, r.status]));
     if (!refresh) {
       countUp(page);
@@ -478,5 +493,32 @@
   // ---------------------------------------------------------------- boot
   document.getElementById("menuToggle").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
   const pages = { dashboard: dashboardPage, crud: listPage, reports: reportsPage, system: systemPage, activity: activityPage };
+  // ---------------------------------------------------------------- my profile
+  async function profilePage() {
+    const me = await api(`${API}auth/me/`);
+    const input = (name, label, type, value = "", extra = "") => `<div class="mb-3"><label class="form-label" for="p_${name}">${label}</label><input class="form-control" id="p_${name}" name="${name}" type="${type}" value="${esc(value)}" ${extra}></div>`;
+    const card = (id, heading, fields, button) => `<div class="col-lg-6"><form class="card h-100" id="${id}"><div class="card-header">${heading}</div><div class="card-body">${fields}<div class="alert d-none" role="alert"></div><button class="btn btn-primary" type="submit">${button}</button></div></form></div>`;
+    page.innerHTML = `<div class="row g-3">${card("detailsForm", "My details", input("username", "Username", "text", me.username, "required") + input("first_name", "First name", "text", me.first_name) + input("last_name", "Last name", "text", me.last_name) + input("email", "Email", "email", me.email, "required") + input("phone", "Phone", "tel", me.phone || ""), "Save details")}
+      ${card("passwordForm", "Change password", input("old_password", "Current password", "password", "", 'required autocomplete="current-password"') + input("new_password", "New password", "password", "", 'required autocomplete="new-password"') + input("confirm_password", "Confirm new password", "password", "", 'required autocomplete="new-password"'), "Change password")}</div>`;
+    const bind = (id, url, method, done) => document.getElementById(id).addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const form = ev.target, box = form.querySelector(".alert"), button = form.querySelector("[type=submit]");
+      box.className = "alert d-none"; button.disabled = true;
+      try {
+        const res = await fetch(url, { method, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const err = data.error || data, details = err.details || {};
+          throw new Error(Object.entries(details).map(([k, v]) => `${title(k)}: ${[].concat(v).join(" ")}`).join(" ") || err.message || `Could not save (${res.status}).`);
+        }
+        done(box);
+      } catch (e) { box.textContent = e.message; box.className = "alert alert-danger"; }
+      button.disabled = false;
+    });
+    bind("detailsForm", `${API}auth/me/`, "PATCH", (box) => { box.textContent = "Saved."; box.className = "alert alert-success"; });
+    bind("passwordForm", `${API}auth/change-password/`, "POST", (box) => { box.textContent = "Password changed. Opening the login page…"; box.className = "alert alert-success"; setTimeout(() => { location.href = "/login/"; }, 1500); });
+  }
+  pages.profile = profilePage;
+
   (pages[cfg.kind] || listPage)().catch((e) => { page.innerHTML = `<div class="alert alert-danger">${esc(e.message)}</div>`; });
 })();

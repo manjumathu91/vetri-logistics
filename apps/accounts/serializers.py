@@ -216,7 +216,16 @@ class MeUpdateSerializer(PhoneValidationMixin, serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["first_name", "last_name", "email", "phone"]
+        fields = ["username", "first_name", "last_name", "email", "phone"]
+
+    def validate_username(self, value):
+        if value == self.instance.username:
+            return value
+        if self.instance.role not in (Role.ADMIN, Role.MANAGER):
+            raise serializers.ValidationError("Ask your manager to change your username.")
+        if User.objects.filter(username__iexact=value).exclude(pk=self.instance.pk).exists():
+            raise serializers.ValidationError("A user with this username already exists.")
+        return value
 
     def validate_email(self, value):
         value = value.lower()

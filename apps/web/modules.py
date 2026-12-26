@@ -375,6 +375,7 @@ def build_modules(area):
         m["sos"] = _sos()
         m["notifications"] = _notifications()
         m["reports"] = _reports()
+    m["profile"] = {"title": "My profile", "icon": "person-circle", "kind": "profile"}
     for key, mod in m.items():
         mod["key"] = key
     return m
